@@ -4,9 +4,20 @@ main = "src/worker.js"
 compatibility_date = "2026-10-01"
 workers_dev = true
 
+[[routes]]
+pattern = "groupnote.app"
+custom_domain = true
+
 [vars]
-PUBLIC_SITE_ORIGIN = "https://groupnote.sssafiullahhh.workers.dev"
-GOOGLE_SITE_VERIFICATION = "ubMffSqn1UHSeyQRBSW_xXAZR5bES01YFo1kxrKc5Pc"
+GROUPNOTE_CARD_LIMITS_ENABLED = "true"
+GROUPNOTE_PURCHASES_ENABLED = "true"
+PUBLIC_SITE_ORIGIN = "https://groupnote.app"
+STRIPE_MODE = "live"
+STRIPE_LIVE_ACCOUNT_ID = "acct_1Sfb0KLlJ2W3e8MU"
+STRIPE_PLUS_PRICE_ID = "price_1UgOWMLlJ2W3e8MU6qKhDv71"
+STRIPE_RETURN_ORIGIN = "https://groupnote.app"
+MARKETING_REDIRECT_FROM = "https://groupnote.sssafiullahhh.workers.dev"
+GOOGLE_SITE_VERIFICATION = "ubMffSqn1UHSeyQRBSW_xXAZR5bES01YFo1kxrKc5Pc,RIiBpqGeoBh2-_gB5bzQEWPDlAO6dCOecIjQGFWcYkA"
 
 [assets]
 directory = "./public"

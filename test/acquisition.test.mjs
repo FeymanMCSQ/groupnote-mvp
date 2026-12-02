@@ -7,14 +7,17 @@ import {fileURLToPath} from 'node:url';
 import worker from '../src/worker.js';
 import {sqliteBinding} from './d1.mjs';
 import * as designs from '../public/templates.js';
+import {acquisitionSource} from '../public/acquisition-sources.js';
 
 const initial = readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8');
 const migration = readFileSync(new URL('../migrations/0002_acquisition_counts.sql', import.meta.url), 'utf8');
 // The synchronous browser harness supplies the shared module exports in its VM context.
 // Real module loading is covered by the local browser checks.
-const appCode = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8').replace(/^import \{[^\n]+\} from '\.\/templates\.js';\r?\n/, '');
+const appCode = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8')
+  .replace(/^import \{[^\n]+\} from '\.\/(?:templates|acquisition-sources)\.js';\r?\n/gm, '');
 
 const lifecycleMigration = readFileSync(new URL('../migrations/0003_card_lifecycle.sql', import.meta.url), 'utf8');
+const sourceMigration = readFileSync(new URL('../migrations/0005_acquisition_sources.sql', import.meta.url), 'utf8');
 
 function backend({migrated = true, lifecycle = false, failTracking = false} = {}) {
   const db = new DatabaseSync(':memory:');
@@ -111,7 +114,7 @@ test('a stalled acquisition write does not delay card creation or guest contribu
   await Promise.all(tasks);
 });
 
-function browser({query = '', landing = '', hash = '', storage = new Map(), preferences = new Map(), blocked = false, preferencesBlocked = false, fetchImpl, brokenTracker = false, missingCard = false} = {}) {
+function browser({query = '', landing = '', hash = '', storage = new Map(), preferences = new Map(), blocked = false, preferencesBlocked = false, fetchImpl, brokenTracker = false, missingCard = false, cardState = {}} = {}) {
   const elements = new Map(), requests = [], eventRequests = [], apiRequests = [], apiBodies = [], messages = [];
   const id = 'a'.repeat(24);
   function element(selector) {
@@ -121,7 +124,7 @@ function browser({query = '', landing = '', hash = '', storage = new Map(), pref
         handlers: {}, fields: [], value: selector==='#occasion'?'Farewell':'', dataset: selector==='#homeView'?{occasion:landing}:{}, firstChild: {textContent: ''}, elements: {theme: {value: 'peach'}},
         setAttribute(name,value){this[name]=value;},
         classList: {toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); }, contains: name => classes.has(name), add: name => classes.add(name), remove: name => classes.delete(name)},
-        addEventListener(name, handler) { this.handlers[name] = handler; }, reset() {}, replaceChildren() {}, append() {}
+        addEventListener(name, handler) { this.handlers[name] = handler; }, reset() {}, replaceChildren() {}, append() {}, before() {}, after() {}
       });
     }
     return elements.get(selector);
@@ -129,6 +132,7 @@ function browser({query = '', landing = '', hash = '', storage = new Map(), pref
   const location = {search: query, hash, pathname: landing?'/'+designs.occasions[landing].slug:'/', protocol: 'https:', origin: 'https://groupnote.test'};
   const context = vm.createContext({
     ...designs,
+    acquisitionSource,
     URLSearchParams, URL, Date, Promise, crypto, Uint8Array,
     Intl: brokenTracker ? {DateTimeFormat: function() { throw new Error('Analytics initialization failed'); }} : Intl,
     location, history: {pushState(state, unused, target) { const url = new URL(target, location.origin); Object.assign(location, {search: url.search, hash: url.hash}); }},
@@ -156,7 +160,7 @@ function browser({query = '', landing = '', hash = '', storage = new Map(), pref
       if (url === '/api/cards') return Promise.resolve({ok: true, json: async () => ({id, ownerKey: 'fixture-key'})});
       if (url.endsWith('/messages')) { messages.push({author: 'Fixture', body: 'Guest fixture', emoji: ''}); return Promise.resolve({ok: true, json: async () => ({ok: true})}); }
       if(missingCard)return Promise.resolve({ok:false,json:async()=>({error:'Card not found'})});
-      return Promise.resolve({ok: true, json: async () => ({id, title: 'Fixture', recipient: 'Fixture', theme: 'peach', occasion: 'Birthday', intro: '', is_closed: false, messages})});
+      return Promise.resolve({ok: true, json: async () => ({id, title: 'Fixture', recipient: 'Fixture', theme: 'peach', occasion: 'Birthday', intro: '', is_closed: false, messages, ...cardState})});
     }
   });
   vm.runInContext(appCode, context);
@@ -303,6 +307,52 @@ test('existing stats remain SELECT-only and correctly aggregate the acquisition 
   assert.equal(daily.length, 1);
 });
 
+test('source migration preserves existing counters, lifecycle history and alias cascade', async () => {
+  const {db, send} = backend({lifecycle: true});
+  const created = await send('/api/cards', 'POST', {title: 'Fixture', recipient: 'Fixture', creator: 'Fixture', acquisitionSource: 'uni_email'});
+  const {id, ownerKey} = await created.json();
+  await send(`/api/cards/${id}/messages`, 'POST', {author: 'Fixture', body: 'Historical message'});
+  const snapshot = () => ['card_analytics', 'card_events', 'acquisition_counts'].map(table => db.prepare(`SELECT * FROM ${table}`).all());
+  const prior = snapshot();
+  assert.equal(prior[1].length, 2);
+  db.exec(sourceMigration);
+  db.exec(sourceMigration); // The demo reapplies migrations to its existing database.
+  assert.deepEqual(snapshot(), prior);
+  assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
+  assert.equal((await send(`/api/cards/${id}`, 'DELETE', {ownerKey})).status, 200);
+  assert.equal(snapshot()[0].length, 0);
+  assert.equal(snapshot()[1].length, 3);
+  db.close();
+});
+
+test('school and Google Ads campaign labels survive the tab and are reported after card creation', async () => {
+  const {db, send} = backend({lifecycle: true});
+  db.exec(sourceMigration);
+  for (const source of ['school_email', 'google_ads']) {
+    const storage = new Map();
+    const landing = browser({query: `?src=${source}`, storage});
+    const creator = browser({hash: '#create', storage});
+    assert.equal(creator.tracker.source, source);
+    for (const req of [...landing.requests, ...creator.requests]) {
+      assert.equal((await send(req.url, 'POST', JSON.parse(req.body))).status, 204);
+    }
+    const form = creator.element('#createForm');
+    form.fields = [['title', 'Fixture'], ['recipient', 'Fixture'], ['creator', 'Fixture']];
+    await form.handlers.submit({preventDefault() {}});
+    const [{body}] = creator.apiBodies.filter(req => req.url === '/api/cards');
+    assert.equal(body.acquisitionSource, source);
+    const created = await send('/api/cards', 'POST', body);
+    assert.equal(created.status, 201);
+    const {id} = await created.json();
+    assert.equal(db.prepare('SELECT source FROM card_analytics WHERE card_id=?').get(id).source, source);
+  }
+  const sql = readFileSync(new URL('../scripts/stats.sql', import.meta.url), 'utf8').replace(/--[^\n]*/g, '');
+  const [, , funnel, daily] = sql.split(';').map(part => part.trim()).filter(Boolean).map(query => db.prepare(query).all());
+  assert.deepEqual(funnel.map(row => ({...row})), ['google_ads','school_email'].map(source => ({source, landing_sessions: 1, create_open_sessions: 1, cards_created: 1})));
+  assert.deepEqual(daily.map(row => row.source), ['google_ads','school_email']);
+  db.close();
+});
+
 async function statsOutput(db) {
   const logs = [], tables = [], calls = [];
   const processStub = {execPath: process.execPath, env: {}, exitCode: undefined};
@@ -378,6 +428,24 @@ const cardInput={title:'Private fixture title',recipient:'Private recipient',cre
 const noteInput={author:'Private contributor',body:'Private message contents'};
 const rowsFor=(db,event)=>db.prepare('SELECT * FROM card_events WHERE event=?').all(event);
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+
+test('the signing shortcut focuses the labelled field and is available only to guests who can contribute', async () => {
+  const query = '?card=' + 'a'.repeat(24);
+  const guest = browser({query, cardState: {message_limit: 10}});
+  await tick();
+  const shortcut = guest.element('#jumpToSign');
+  assert.equal(shortcut.classList.contains('hidden'), false);
+  let focused = false;
+  guest.element('#messageAuthor').focus = () => { focused = true; };
+  shortcut.onclick();
+  assert.equal(focused, true);
+
+  const closed = browser({query, cardState: {is_closed: true}});
+  const full = browser({query, cardState: {message_limit: 10, messages: Array.from({length: 10}, () => ({body: 'Fixture'}))}});
+  const organiser = browser({query: query + '&key=fixture-owner'});
+  await tick();
+  for (const client of [closed, full, organiser]) assert.ok(client.element('#jumpToSign').classList.contains('hidden'));
+});
 
 test('lifecycle migration is additive, repeatable, and fabricates no historical events',async()=>{
   const {db,send}=backend();

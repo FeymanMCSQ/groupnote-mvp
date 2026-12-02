@@ -1,5 +1,6 @@
 // Only fixed marketing copy is interpolated. Never render card data or query values.
 import {occasions,defaultTemplate,miniature,escapeHtml as escape} from '../public/templates.js';
+import {checkoutOrigin, newCardLimits, PLUS_PRICE} from './card-plans.js';
 const pages = {
  '/farewell-card': {
   occasion:'Farewell', title:'Free Online Group Farewell Cards | GroupNote',
@@ -26,7 +27,7 @@ const pages = {
   intro:'Bring your workplace team, society or group together for a shared Christmas greeting. Collect festive wishes in one free card, whether everyone’s at the same table or celebrating miles apart.',
   note:'Wishing you a peaceful Christmas and a new year full of good things.',
   steps:['Set a festive tone','Start with Christmas selected, then personalise the cover and opening greeting for your group.', 'Bring the group together','Share the signing link with your team or society. Contributors add their festive wishes without accounts.', 'Share the good wishes','Close contributions when your group is finished and send the card link, or save a PDF to print.'],
-  faqs:[['Can a whole team contribute to one Christmas card?','Yes. A workplace team, society or group can all use the same invitation link. Each card supports up to 200 messages.'],['Can I write my own holiday greeting?','Yes. The suggested Christmas title is editable. Choose your own wording, opening note and theme before creating the card.'],['Do contributors need to register?','No. They open the shared link, enter their name and message, and sign. There’s no account or subscription required.']]
+  faqs:[['Can a whole team contribute to one Christmas card?','Share the same invitation link with your team. Guests can sign while contributions are open and the card has space.'],['Can I write my own holiday greeting?','Yes. The suggested Christmas title is editable. Choose your own wording, opening note and theme before creating the card.'],['Do contributors need to register?','No. They open the shared link, enter their name and message, and sign. There’s no account or subscription required.']]
  },
  '/thank-you-card': {
   occasion:'Thank you', title:'Free Online Group Thank You Cards | GroupNote',
@@ -61,13 +62,13 @@ const marketingPaths = ['/', ...Object.keys(pages)];
 
 const homeTitle = 'Free Online Group Greeting Cards | GroupNote';
 const homeDescription = 'Make a free group greeting card online for birthdays, farewells and thank-yous. Share one link, collect messages without accounts, and save as PDF.';
-const homeQuestions = [
- ['How does an online group greeting card work?', 'Choose an occasion and design, add your greeting, then share the invitation link with your group. Everyone opens the same card and adds their name and message in their browser. When the messages are ready, send that card link to the recipient.'],
- ['Is GroupNote free, and do people need accounts?', 'GroupNote is free to create and sign. Organisers and contributors do not need accounts, a subscription or payment details. Each card can collect up to 200 messages.'],
+const homeQuestions = plans => [
+ ['How does an online group greeting card work?', 'Choose an occasion and design, add your greeting, then share the invitation link with your group. Guests use the same link to sign. When the messages are ready, send that card link to the recipient.'],
+ planQuestion(plans),
  ['Can people sign remotely, and which occasions are supported?', 'Yes. Send the invitation link to people in different places or time zones. They can sign in their browser while contributions are open; nobody needs to join a call. Choose birthday, farewell, thank-you, Christmas, Diwali or New Year designs, or a classic look for another occasion.'],
  ['Can I finish collecting messages before sending the card?', 'Yes. Keep the private organiser link you receive when you create the card. Use it to close contributions before sharing the finished card with the recipient. You can reopen contributions if someone needs to sign later.'],
  ['Can I save or print the finished card?', 'Open the card and choose Save as PDF. Your browser opens its print dialog, where you can save a PDF or choose a printer. Check the print preview before saving, and enable background graphics if you want the design colours.'],
- ['Who can open the card and read its messages?', 'Anyone with the invitation link can read the card and, while contributions are open, add a message. There is no sign-in or password check. Share it only with the people you intend, and keep the separate organiser link private. Public search engines are instructed not to index individual cards.']
+ ['Who can open the card and read its messages?', 'Anyone with the invitation link can read the card. They can add a message while contributions are open and there is space. There is no sign-in or password check. Share it only with the people you intend, and keep the separate organiser link private. Public search engines are instructed not to index individual cards.']
 ];
 
 const writingQuestions = {
@@ -78,6 +79,14 @@ const writingQuestions = {
  Christmas: ['What can a team write in a shared Christmas card?', 'Combine festive wishes with a genuine thank-you from the year. For example, “Merry Christmas, and thank you for bringing so much kindness to our team. Wishing you a restful break and happy moments with your favourite people.” Contributors can write their own individual greetings.'],
  'New Year': ['What can we write in a group New Year card?', 'Reflect on a moment you shared and something you hope the new year brings. For example, “Thank you for the adventures and encouragement this year. Here’s to new plans, more time together and celebrating whatever comes next.” You can put the year in your own title.']
 };
+
+function planQuestion(plans) {
+ const free = plans ? ` New cards include up to ${plans.free} free messages.` : '';
+ const plus = plans?.purchaseAvailable
+  ? ` Organisers can unlock ${plans.plus} total messages for a one-time payment of A$${(plans.price.amount / 100).toFixed(2)}.` : '';
+ return ['Is GroupNote free, and do people need accounts?',
+  `You can create and sign a card without an account.${free}${plus} Sending the finished card link and saving a PDF are free.`];
+}
 
 function faq(heading, questions) {
  return `<section class="occasion-faq" aria-labelledby="faqHeading"><p class="kicker">A FEW LITTLE DETAILS</p><h2 id="faqHeading">${escape(heading)}</h2>${questions.map(([q,a])=>`<details><summary>${escape(q)}</summary><p>${escape(a)}</p></details>`).join('')}</section>`;
@@ -108,14 +117,14 @@ function collectionPreview() {
  return `<section class="hero-collections" aria-labelledby="collectionsHeading"><p class="kicker">A LITTLE LOOK AT OUR CARDS</p><h2 id="collectionsHeading">Pick your occasion.</h2><div class="collection-grid">${collections.map(([occasion,entry])=>`<a class="collection-preview" href="/${entry.slug}">${miniature(defaultTemplate(occasion),{occasion})}<span class="collection-name">${escape(occasion)} <span aria-hidden="true">↗</span></span><span class="collection-caption">2 designs to make your own</span></a>`).join('')}</div></section>`;
 }
 
-function landing(page) {
+function landing(page, plans) {
  const cta=`/?occasion=${encodeURIComponent(page.occasion)}#create`;
  const related=Object.entries(occasions).filter(([occasion,entry])=>entry.slug&&occasion!==page.occasion);
  return `<section id="homeView" class="home-view occasion-view" data-occasion="${page.occasion}">
  <div class="hero-shell"><div class="hero-copy"><p class="eyebrow">A GROUPNOTE FOR ${page.occasion.toUpperCase()}</p><h1>${page.heading}<br/><em>${page.emphasis}</em></h1><p class="hero-subtitle">${page.intro}</p><div class="hero-actions"><a class="btn btn-coral" id="heroCreate" href="${cta}">Create free card <span aria-hidden="true">↗</span></a><button class="btn btn-text" id="seeSample">See an example <span aria-hidden="true">→</span></button></div><div class="hero-benefits"><span>✓ Free to create</span><span>✓ No accounts needed</span><span>✓ One shared link</span></div></div>
  <div class="occasion-example" aria-label="Example ${page.occasion.toLowerCase()} card"><p class="preview-label">A LITTLE INSPIRATION</p>${miniature(defaultTemplate(page.occasion),{occasion:page.occasion,className:'live-preview'})}<article class="message-bubble"><span aria-hidden="true">💛</span><p>${page.note}</p><small>An example message from your group</small></article></div></div>
  <div class="steps" id="how"><p class="kicker">ONE CARD, EVERYONE’S WORDS</p><h2>A little effort. <em>A lot of love.</em></h2><div class="steps-grid">${[0,2,4].map((index,i)=>`<article><span class="step-icon icon-${['orange','mint','lavender'][i]}" aria-hidden="true">${['✎','↗','♡'][i]}</span><div class="step-number">0${i+1}</div><h3>${page.steps[index]}</h3><p>${page.steps[index+1]}</p></article>`).join('')}</div></div>
- ${faq(`Your ${page.occasion.toLowerCase()} card questions`, [...page.faqs, writingQuestions[page.occasion]])}
+ ${faq(`Your ${page.occasion.toLowerCase()} card questions`, [planQuestion(plans), ...page.faqs, writingQuestions[page.occasion]])}
  <div class="bottom-banner"><div><p class="kicker">BETTER SAID TOGETHER</p><h2>Make their ${page.occasion.toLowerCase()} <em>one to remember.</em></h2></div><a id="bottomCreate" class="btn btn-dark" href="${cta}">Create free card <span aria-hidden="true">↗</span></a></div>
  <aside class="related-occasions"><p class="kicker">MORE MOMENTS TO SHARE</p><nav aria-label="Related occasions">${related.map(([occasion,entry])=>`<a href="/${entry.slug}">${escape(occasion)} cards</a>`).join('')}</nav></aside>
  </section>`;
@@ -123,7 +132,7 @@ function landing(page) {
 
 export async function marketing(request, env) {
  const url=new URL(request.url), path=url.pathname.replace(/\/$/,'')||'/';
- const publicPage=marketingPaths.includes(path) && !url.searchParams.has('card') && !url.searchParams.has('key') && !url.searchParams.has('occasion');
+ const publicPage=marketingPaths.includes(path) && !['card','key','occasion','checkout'].some(key=>url.searchParams.has(key));
  const site=origin(env.PUBLIC_SITE_ORIGIN || url.origin);
  // Enable only after attaching a future custom domain. Never redirect private links.
  if(publicPage && env.MARKETING_REDIRECT_FROM && url.origin===origin(env.MARKETING_REDIRECT_FROM) && url.origin!==site){
@@ -146,8 +155,19 @@ export async function marketing(request, env) {
  headers.set('X-Robots-Tag','noindex, nofollow');
  if(!shell||!headers.get('content-type')?.includes('text/html'))return new Response(request.method==='HEAD'?null:asset.body,{status:asset.status,headers});
  let html=await asset.text();
- if(page)html=html.replace(/<!-- home:start -->[\s\S]*?<!-- home:end -->/,landing(page));
- else html=html.replace('<!-- collection-preview -->',collectionPreview()).replace('<!-- home-faq -->',faq('A group card, without the guesswork.',homeQuestions));
+ const limits=newCardLimits(env,url);
+ const plans=limits?{...limits,price:PLUS_PRICE,purchaseAvailable:!!checkoutOrigin(env,url)}:null;
+ if(plans){
+  html=html.replace('</head>',`<meta name="groupnote-card-plans" content="${escape(JSON.stringify(plans))}"/></head>`);
+ }
+ if(page)html=html.replace(/<!-- home:start -->[\s\S]*?<!-- home:end -->/,landing(page,plans));
+ else {
+  // Reuse the fixed sample, never a stored card or request-supplied content.
+  const sample=html.match(/<!-- sample-content:start -->([\s\S]*?)<!-- sample-content:end -->/)?.[1] || '';
+  html=html.replace('<!-- collection-preview -->',collectionPreview())
+   .replace('<!-- finished-example -->',sample)
+    .replace('<!-- home-faq -->',faq('A group card, without the guesswork.',homeQuestions(plans)));
+ }
  const title=page?.title||homeTitle;
  const description=page?.description||homeDescription;
  html=html.replace(/<title>[\s\S]*?<\/title>/,`<title>${escape(title)}</title>`)
@@ -161,8 +181,11 @@ export async function marketing(request, env) {
   html=html.replace('</head>',structuredData(site,path,title,description)+'</head>');
  }
  // Verification token belongs to the operator. It is public and optional.
- if(env.GOOGLE_SITE_VERIFICATION)html=html.replace('</head>',`<meta name="google-site-verification" content="${escape(env.GOOGLE_SITE_VERIFICATION)}"/></head>`);
+ // Retain verification for both properties during a domain move.
+ const verificationTokens=[...new Set(String(env.GOOGLE_SITE_VERIFICATION || '').split(',').map(token=>token.trim()).filter(Boolean))];
+ if(verificationTokens.length)html=html.replace('</head>',verificationTokens.map(token=>`<meta name="google-site-verification" content="${escape(token)}"/>`).join('')+'</head>');
  headers.set('content-type','text/html; charset=utf-8');
+ if(!publicPage)headers.set('referrer-policy','no-referrer');
  headers.set('cache-control','no-store'); // Query-dependent indexing directives must never leak across requests.
  headers.delete('etag');headers.delete('content-length');headers.delete('content-encoding');
  return new Response(request.method==='HEAD'?null:html,{status:asset.status,headers});

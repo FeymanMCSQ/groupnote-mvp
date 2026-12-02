@@ -16,7 +16,10 @@ const port=Number(process.env.PORT||8787);
 const sqlite=new DatabaseSync(dbPath);
 sqlite.exec('PRAGMA foreign_keys=ON;');
 for(const file of fs.readdirSync(path.join(root,'migrations')).filter(file=>file.endsWith('.sql')).sort()){
- sqlite.exec(fs.readFileSync(path.join(root,'migrations',file),'utf8'));
+ const sql=fs.readFileSync(path.join(root,'migrations',file),'utf8');
+ sqlite.exec('BEGIN');
+ try{sqlite.exec(sql);sqlite.exec('COMMIT');}
+ catch(error){sqlite.exec('ROLLBACK');throw error;}
 }
 const binding=sqliteBinding(sqlite);
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ico':'image/x-icon'};

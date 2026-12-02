@@ -11,7 +11,7 @@ A real shareable group-card MVP. The organiser creates a card, contributors add 
 - Close/reopen contributions using the organiser link
 - Permanently delete a card and its messages using the organiser link
 - Print/export the card with the browser's **Save as PDF**
-- Basic daily anti-abuse quotas: 5 new cards and 30 notes per network address, plus a 200-message limit per card
+- Basic daily anti-abuse quotas of 5 new cards and 30 notes per network address, plus the card's plan limit
 - Mobile-responsive layout; accessibility labels on primary form controls
 
 **Not included:** Payments, premium designs, email sending, rich-text/photo uploads, individual message moderation, user accounts, or a dashboard for browsing existing cards.
@@ -25,6 +25,103 @@ npm run demo
 ```
 
 Open `http://localhost:8787`. Data is stored in `.local-demo.sqlite` and persists across restarts. The local demo is not publicly shareable across the internet.
+
+## GroupNote Plus payments
+
+**Status:** GroupNote Plus is live for new cards on `https://groupnote.app/`. The launch check opened Stripe-hosted Checkout at A$6.99 and left the test session unpaid. Hosted payment and fulfilment checks were completed in the Stripe sandbox.
+
+When enrolled, new cards include 10 free messages. An organiser can pay A$6.99 once for a total of 100 messages on that card. Existing cards keep their 200-message allowance. The server records limits at creation and applies them in the same SQL statement that accepts the contribution. Contributors never see a payment prompt. The organiser starts hosted Checkout and returns in the same tab without sending the organiser key or card data to Stripe. A return page never grants Plus.
+
+### Local sandbox setup
+
+1. In [Stripe Sandboxes](https://dashboard.stripe.com/sandboxes), personally select or create the dedicated GroupNote sandbox. Verify its name, account ID and test mode before authorising the Stripe plugin or Stripe CLI profile. Do not give agents access to your signed-in financial dashboard. Keep this authorisation separate from the live account.
+2. In the sandbox **Product catalogue**, check for an existing active **GroupNote Plus** product and a **one-time** active **AUD 6.99** price on it. Reuse the exact match. Create only the missing product or price. Record the `price_…` ID and the sandbox `acct_…` ID. Investigate duplicates before selecting a price.
+3. In sandbox **Developers / Workbench → API keys**, create a restricted test key. The same sandbox Agent key can authenticate Codex and the local test tools. Enable only the capabilities below. Start the Stripe CLI listener in the same sandbox using a verified dedicated profile or the restricted sandbox key supplied through the listener process's `STRIPE_API_KEY` environment variable. Save the **listener** signing secret and the restricted key in gitignored `test/.dev.vars`. The file should contain only the sandbox secrets `STRIPE_API_KEY` and `STRIPE_WEBHOOK_SECRET`. Keep both values out of chat, terminal transcripts and source control.
+4. Apply the migration chain to a disposable local database and start Wrangler using the separate sandbox config. Replace the last two placeholder IDs with the sandbox identifiers. Use the same exact origin for the browser and listener.
+
+```sh
+npx wrangler d1 migrations apply DB --config test/wrangler.stripe.toml --local --persist-to .wrangler/stripe-sandbox
+npx wrangler dev --config test/wrangler.stripe.toml --local --persist-to .wrangler/stripe-sandbox --ip 127.0.0.1 --port 8787 --var GROUPNOTE_PURCHASES_ENABLED:true --var STRIPE_SANDBOX_ACCOUNT_ID:acct_your_sandbox --var STRIPE_PLUS_PRICE_ID:price_your_sandbox_price
+stripe listen --project-name groupnote-sandbox --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired --forward-to http://localhost:8787/api/stripe/webhook
+```
+
+Use the CLI profile command only after you've verified that `groupnote-sandbox` is authenticated in the dedicated sandbox. If your machine needs an IPv4 loopback URL for the listener or browser, override `STRIPE_RETURN_ORIGIN` to `http://127.0.0.1:8787` and use that origin for **both**. `STRIPE_MODE=test` requires a loopback origin and a restricted test key.
+
+| Setting | Purpose |
+| --- | --- |
+| `GROUPNOTE_CARD_LIMITS_ENABLED` | Enrol new cards in the Free/Plus limits. Enabled in the production configuration. |
+| `GROUPNOTE_FREE_MESSAGE_LIMIT`, `GROUPNOTE_PLUS_MESSAGE_LIMIT` | Optional integers, default 10 and 100. Plus must be greater than Free and at most 200. Existing cards keep their recorded policy. |
+| `GROUPNOTE_PURCHASES_ENABLED` | Allow new Checkout Sessions while enabled. Enabled in the production configuration. |
+| `STRIPE_MODE` | `test` for the isolated loopback sandbox, `live` for the production HTTPS site. |
+| `STRIPE_PLUS_PRICE_ID` | Active one-time AUD price configured separately for each environment. |
+| `STRIPE_SANDBOX_ACCOUNT_ID`, `STRIPE_LIVE_ACCOUNT_ID` | Expected Stripe account ID for the respective mode. |
+| `STRIPE_RETURN_ORIGIN` | Exact Checkout return and webhook origin. In live mode it must match `PUBLIC_SITE_ORIGIN`. |
+| `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET` | Private restricted runtime key and matching webhook signing secret. Keep separate per environment. |
+
+**Restricted key requirements.** The Worker uses the first four operations through the official Stripe SDK. The shared sandbox key also uses the two setup capabilities below.
+
+| API operation | Required capability |
+| --- | --- |
+| `GET /v1/account` | Accounts Read (`connected_account_read`). Confirms the authenticated account ID. |
+| `GET /v1/prices/{id}` | Prices Read. The server checks active, one-time, AUD 699 and the configured Stripe mode. |
+| `POST /v1/checkout/sessions` | Checkout Sessions Write. Uses one configured price and one quantity, with Stripe idempotency. |
+| `GET /v1/checkout/sessions/{id}` with and without `expand[]=line_items` | Checkout Sessions Read, including the expanded price for fulfilment. |
+| Create the test catalogue with the same key | Products Write and Prices Write. Write includes Read. |
+| Run `stripe listen` with the same key | Debugging Tools Write (`stripecli_session_write`) to start local forwarding. |
+
+The runtime key needs no product or price write, refund, dispute, payout, webhook management or customer management access. Verify any permission errors in the **sandbox** using request logs and grant only what's needed for the operations above. See [restricted keys](https://docs.stripe.com/keys/restricted-api-keys), [Checkout fulfilment](https://docs.stripe.com/checkout/fulfillment), and [webhook verification](https://docs.stripe.com/webhooks).
+
+5. On the local site, create a Free card, open the organiser link and pay using an [official Stripe test payment method](https://docs.stripe.com/testing). Confirm the signed webhook returns 200 and the same card shows Plus with a 100-message limit. Use a second fresh card for a declined test payment and a third for cancellation. Confirm neither gets Plus unless Stripe confirms a successful payment. Simulate redelivery and asynchronous success/failure where available in the chosen sandbox. Record the scenario, sandbox mode, timestamp, verified webhook result and observed cap. Omit secrets, organiser links, card bodies and cardholder data. Node tests exercise mocked decline/expiry events, and cannot substitute for the hosted test.
+
+### Hosted sandbox verification
+
+On 27 November 2026 at 7:54 pm AEDT, Stripe-hosted Checkout completed a simulated A$6.99 payment in the GroupNote sandbox. The local listener forwarded the signed webhook, the Worker returned HTTP 200, and D1 recorded one Plus entitlement with a 100-message limit. A test card decline showed Stripe's decline message and left the limit at 10. Cancelling a separate session restored organiser access and also kept the 10-message limit. A forged signature returned HTTP 400. All 73 automated tests passed. Asynchronous payment events, duplicate deliveries and database rollback remain covered by the local fixtures.
+
+### Migration, monitoring and disable plan
+
+`0004_card_upgrades.sql` adds two empty tables and a partial unique index. It does not rewrite existing cards, contributions or analytics. A missing policy row means the card keeps its legacy 200-message cap. A per-card unique index reserves one active attempt; Stripe retries reuse its opaque attempt ID as the idempotency key. Cancelling in the browser leaves the existing open Session available until it expires. If a Session cannot be recovered before its safe retry window ends, leave the attempt reserved and investigate before allowing a new purchase.
+
+Run `npm test` for local fixtures and mocked, signed Stripe events. The feature uses Checkout completion, async success, async failure and expiry webhooks. The Worker acknowledges a verified successful payment only after D1 commits the ledger and entitlement updates. Keep old price and account configuration usable for in-flight attempts. The following query reports aggregate initiated, paid and failed counts by card acquisition source, excluding Stripe attempts made with analytics disabled. After migration `0006`, `upgrade_complimentary` separately counts administrative grants. A card without a recorded source, including a deleted card whose analytics mapping was removed, appears as `unattributed`. Expired sessions count as failed. A card decline that leaves Checkout open does not count as failed. The query returns no card or payment identifiers.
+
+```sh
+npx wrangler d1 execute DB --config test/wrangler.stripe.toml --local --persist-to .wrangler/stripe-sandbox --file scripts/stripe-upgrade-metrics.sql
+```
+
+For support, inspect attempts marked with `review_reason` plus attempts with a null `card_id` in `starting`, `open` or `processing`. A deleted card stays deleted. Look up the matching Session in Stripe to review pending payments, refunds or disputes. Investigate any second payment and any Session missing its local ID before closing the case. The owner acts on refunds/disputes manually, subject to the approved policy, and records the decision separately in an access-controlled log. V1 never automatically issues refunds, removes contributed messages or revokes Plus. Keep payment references and cardholder information out of public reports.
+
+To stop sales, switch **`GROUPNOTE_PURCHASES_ENABLED` to false** and leave the webhook destination, signing secret and runtime key active while payments settle. Already-issued Stripe links can remain payable until they expire. For an emergency sales stop, have the owner review and expire open Sessions in Stripe. Preserve the schema, recorded allowances and pending ledger so existing card links, contribution and export continue to work. Once all pending payments are reconciled, new enrolment can be paused independently. Do not roll back to an older Worker that ignores enrolled allowances once sales have started.
+
+### Complimentary Plus for one card
+
+Apply `0006_complimentary_upgrades.sql` and release the Worker that reads the new entitlement before issuing live grants. Operators use Wrangler credentials with permission to write to GroupNote's D1 database. Copy the 24-character ID from `?card=` in the card link and pass only that ID.
+
+```sh
+npm run upgrade:comp -- CARD_ID --remote
+```
+
+Replace `CARD_ID` with the actual ID. Use `--local` instead of `--remote` for local Wrangler D1, and optionally pass `--persist-to=PATH` to use a specific local database. The command requires an explicit environment. Repeating a successful grant is safe. It grants Plus only to an existing 10/100-plan card and refuses to grant while a Stripe checkout is open, starting or confirming payment. If a genuine payment arrives late after a complimentary grant, the payment remains in the Stripe ledger for review as `already_upgraded`. The existing card link opens the same card with the higher limit.
+
+### Single-use complimentary card links
+
+Apply migrations `0006_complimentary_upgrades.sql` and `0007_complimentary_card_claims.sql` and deploy the Worker before sending production links. Run this command with Wrangler D1 write access and send the URL it prints to the intended organiser.
+
+```sh
+npm run upgrade:link -- --remote
+```
+
+Links expire 90 days after issuance. Add `--days=30` to set a different lifetime in whole days. For local Wrangler testing use `--local`, optionally with `--persist-to=PATH`, and serve that same local database on `http://127.0.0.1:8787`.
+
+Anyone with the claim URL can use it, so send it privately. Opening or previewing the link leaves it available. The first successful card creation redeems it and grants a 100-message complimentary entitlement. The organiser and invite links then work as usual. Exact retries can recover the same successful creation. A redeemed link stays used after card deletion. D1 stores a digest, the expiry and the time of redemption. Reports count the grant as `upgrade_complimentary`. Use the manual `upgrade:comp` command if the organiser has already created their card.
+
+### Production checklist — separate owner approval required
+
+- Approve the release diff and hosted sandbox evidence. The verified live account has active card payments and payouts. Review the intended business account, support contact, statement descriptor, payout destination and two-factor authentication personally. Finalise tax, refund and customer disclosures before allowing payment.
+- The live GroupNote Plus price is active and charges AUD 6.99 once. The production config pins `STRIPE_LIVE_ACCOUNT_ID` and `STRIPE_PLUS_PRICE_ID` to the verified live account and price. It sets `STRIPE_MODE=live` and both site and return origins to `https://groupnote.app`.
+- Create a separate live restricted runtime key with Accounts Read, Prices Read and Checkout Sessions Write. In Stripe Workbench create an account-level snapshot webhook destination for `https://groupnote.app/api/stripe/webhook` with API version `2026-11-18.endive`. Subscribe to `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` and `checkout.session.expired`. Review delivered events in Workbench.
+- Stage `STRIPE_API_KEY` and `STRIPE_WEBHOOK_SECRET` as encrypted Worker secrets in the reviewed version-upload workflow. Confirm the approved price, account, origin and both flags in the version configuration. `wrangler secret put` deploys immediately, so use [Cloudflare's version staging workflow](https://developers.cloudflare.com/workers/configuration/secrets/) for review.
+- After deployment approval, inspect pending production migrations and take a recovery point. Apply `0004` to the production D1 database before deploying the reviewed Worker with both flags `false`. Verify existing card links, 200-message allowances, noindex, and public routes. Confirm the live webhook binding and review the configured price.
+- After activation approval, enable `GROUPNOTE_CARD_LIMITS_ENABLED` and `GROUPNOTE_PURCHASES_ENABLED` together. Checkout and webhooks use the canonical origin. New cards created through the legacy Worker hostname follow the same limits, and an organiser's upgrade button opens the card on the canonical site before starting Checkout. Verify the public Checkout price without submitting payment and monitor the first genuine purchase for a paid webhook and the 100-message allowance.
+- Monitor Stripe delivery failures, duplicate/late payments, old pending attempts and aggregate counts. Reconcile open cases with Stripe before rotating secrets or retiring the handler. Use the disable plan if the rollout needs to stop.
 
 ## Read-only production statistics
 
@@ -52,9 +149,9 @@ If a request fails, the command retries once. If both attempts fail, it exits wi
 
 ## Minimal acquisition analytics
 
-Campaign example: `https://groupnote.sssafiullahhh.workers.dev/?src=uni_email`.
+Use `https://groupnote.app/?src=school_email` for school email outreach, `https://groupnote.app/?src=uni_email` for university email outreach, and `https://groupnote.app/?src=google_ads` as a Google Ads destination. This is manual campaign tagging. GroupNote does not infer `google_ads` from auto-tagging parameters.
 
-- Allowed labels are `direct`, `uni_email` and `other`. A missing source uses the tab's saved label, or `direct`; an unknown value becomes `other` before it is saved or sent. To add a campaign, update the allowlists in `public/app.js` and `src/worker.js`, plus the source filters in `scripts/stats.sql`. Use campaign labels, never names, addresses or recipient identifiers.
+- Allowed labels are `school_email`, `uni_email`, `google_ads`, `direct` and `other`. A missing source uses the tab's saved label or `direct`. An unknown value becomes `other` before it is saved or sent. The browser and Worker share the allowlist in `public/acquisition-sources.js`. Keep it in sync with the source filters in `scripts/stats.sql` and the latest D1 lifecycle constraints. Use campaign labels only. Apply `0005_acquisition_sources.sql` before releasing the expanded source list. It preserves existing counts and lifecycle records verbatim.
 - Landing and create-form events are counted at most once per tab session, Sydney date and source, using flags in browser `sessionStorage`. No session identifier is sent or stored in D1. The campaign label survives navigation/reloads within that tab. When session storage is blocked, in-memory deduplication works until reload.
 - Direct shared-card visits and sample views do not count as landing visits. If a guest later navigates to the homepage or create form, that actual view can count. Opening `/#create` directly records a form open without a landing event. Guest contributions do not emit acquisition events.
 - Each successful new card schedules one `card_created` counter, attributed to its allowed campaign label. Older clients/API callers without a source use `direct`. This background write is separate from the card insert; failures cannot turn a successfully created card into a failed request.
@@ -64,11 +161,11 @@ Campaign example: `https://groupnote.sssafiullahhh.workers.dev/?src=uni_email`.
 
 ### Exclude your own browser
 
-Open `https://groupnote.sssafiullahhh.workers.dev/?analytics=off` once in each browser/profile/device you use for testing. A confirmation appears. This saves only a local `groupnote-analytics-excluded=1` preference, with no identifier or account. It persists across normal tab sessions and browser restarts. Reload any other open GroupNote tabs after changing the preference. Do not share the opt-out link in outreach; use the normal campaign link.
+Open `https://groupnote.app/?analytics=off` once in each browser/profile/device you use for testing. A confirmation appears. This saves only a local `groupnote-analytics-excluded=1` preference, with no identifier or account. It persists across normal tab sessions and browser restarts. Reload any other open GroupNote tabs after changing the preference. Do not share the opt-out link in outreach; use the normal campaign link.
 
 Excluded browsers send no landing/form/share/invitation events. A boolean opt-out on creation, contribution and deletion requests tells the Worker to skip their analytics; that flag is not stored on the card or in D1. Normal card creation, contributions and organiser controls still work. Operational retry receipts still apply to excluded creations. **Stored-card/contribution totals still include your test cards and messages**; this switch excludes analytics only. Previously recorded events cannot be identified as yours and are not removed or reset. Other visitors can still generate events for a card created by an excluded browser. This repository has no IP-based analytics exclusion; IP hashing remains confined to existing abuse quotas.
 
-To resume counting in that browser, open `https://groupnote.sssafiullahhh.workers.dev/?analytics=on`. Clearing site storage, changing browser/profile/device or using a new private-browsing session loses the preference, so opt out again. If browser storage is blocked, `?analytics=off` excludes the current page only and the confirmation says so; use that URL again for each new page load.
+To resume counting in that browser, open `https://groupnote.app/?analytics=on`. Clearing site storage, changing browser/profile/device or using a new private-browsing session loses the preference, so opt out again. If browser storage is blocked, `?analytics=off` excludes the current page only and the confirmation says so; use that URL again for each new page load.
 
 ## Permanent card lifecycle analytics
 
@@ -110,7 +207,15 @@ Additional local browser verification on 6 November 2026 passed 15 scenarios usi
 
 ## Deploy live on Cloudflare Workers + D1
 
-Live application: **https://groupnote.sssafiullahhh.workers.dev**
+Live application: **https://groupnote.app**
+
+The custom domain was connected to the existing `groupnote` Worker on 18 November 2026. Wrangler manages its custom-domain route and Cloudflare provisions HTTPS. `PUBLIC_SITE_ORIGIN` sets the new canonical origin. After an initial DNS lookup failure recovered without DNS settings changes, both normal HTTPS requests and the operator's phone/laptop browsers loaded the new domain. Cloudflare, Google, Quad9 and OpenDNS returned consistent records. `MARKETING_REDIRECT_FROM` permanently redirects the old `https://groupnote.sssafiullahhh.workers.dev` public marketing pages to the corresponding new URLs, preserving campaign and opt-out parameters. Both hostnames use the same D1 database. Existing card, organiser, API and creator-query URLs stay on their original hostname and keep working. There is no data migration. Browser analytics preferences are origin-specific; visit `https://groupnote.app/?analytics=off` to exclude your own visits on the new domain.
+
+Search Console setup on 18 November: the `https://groupnote.app/` URL-prefix property is verified and the existing OpenSEO project's Search Console binding now reads it. The new property's `https://groupnote.app/sitemap.xml` submission reports **Success**, with **7 discovered pages**. Google's live homepage test reports **URL is available to Google** and **Page can be indexed**. A single homepage indexing request was accepted into Google's priority crawl queue. The saved index record still reported **Discovered - currently not indexed**, with no previous crawl; an accepted request and successful live test do not establish indexing.
+
+The old Workers property's **Settings → Change of address** validation passed ownership verification for both properties but failed **301-redirect from homepage**, with **Couldn't fetch the page** for `https://groupnote.sssafiullahhh.workers.dev/`. No Change of Address request was completed. Independent normal-DNS GET checks returned the expected 301 to `https://groupnote.app/`, which returned 200; this does not prove Google's fetch succeeded or identify its failure cause. Keep both properties and the public redirects. Google recommends retaining redirects for at least a year. [Google's site-move guidance](https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes), [Change of Address](https://support.google.com/webmasters/answer/9370220).
+
+Verification update on 18 November: Google's first new-property verification attempt fetched the homepage but rejected the old tag. The operator then supplied the new property's tag; both public tags are retained in the configuration. All 64 automated tests passed, including multi-tag preservation and old-public-URL redirects with private-link protections. No migration or production database mutation is required for this setup.
 
 Deployed on 3 November 2026 (Australia/Sydney) to the account's confirmed Workers Free plan. The Worker is `groupnote`, with the existing `DB` binding pointing to production D1 database `groupnote-db`. The account and database IDs are configured in `wrangler.toml`; these IDs are not credentials. Migration `0001_init.sql` has been applied. `RATE_SALT` is configured as a Cloudflare Worker secret and is not stored in this repository.
 
@@ -154,6 +259,16 @@ To test via Wrangler's local emulator, run `npx wrangler d1 migrations apply gro
 ## First distribution experiment
 
 Share the free tool with ten real card organisers: student societies, project groups, team leads, or birthday organisers. Track **cards created, contributors per card, completed cards, and return organisers** before building premium features. Contributors see the GroupNote branding, creating product exposure without relying on SEO.
+
+For a relevant society resource page or tool listing, use this factual description:
+
+> GroupNote is an online group greeting card tool. Create a card and invite people to sign using one shared link. New cards include up to 10 free messages, and a one-time A$6.99 upgrade raises the limit to 100 total. Guests can sign without accounts. Sending the finished card link or saving it as a PDF is free.
+
+The homepage (`/`) and Christmas page (`/christmas-card`) previously advertised a 200-message limit. Their FAQ copy now shows the current offer for new cards. Use the description above to correct any third-party listing that reused the old copy. Cards created before plan enrolment retain their historical capacity.
+
+Use the clean public homepage for a lasting resource link. For university email outreach, use `https://groupnote.app/?src=uni_email` so the existing aggregate statistics can distinguish that campaign. A group that actually finds the tool useful can link to the appropriate public occasion page from its own resources. These are outreach materials for the operator; this update does not submit listings or contact anyone.
+
+The homepage now displays the same fixed farewell example as the existing interactive sample, including three fictional signatures, in the initial HTML. The sample is labelled fictional and has no connection to stored cards. The how-it-works copy explains the organiser link, account-free signing and closing/delivering a card. Existing product FAQs and distinct occasion examples cover access, the message limit and PDF export. This provides a concrete product demonstration without requiring extra articles or additional public routes.
 
 ## File map
 
@@ -212,9 +327,9 @@ Local verification on 8 November 2026 passed all 45 automated tests, including t
 
 ### Public origin and future domains
 
-`PUBLIC_SITE_ORIGIN` in `wrangler.toml` is the single production origin setting used for all canonical URLs, Open Graph URLs and sitemap locations. It currently points to `https://groupnote.sssafiullahhh.workers.dev`. Query parameters are excluded from these metadata URLs.
+`PUBLIC_SITE_ORIGIN` in `wrangler.toml` is the single production origin setting used for all canonical URLs, Open Graph URLs and sitemap locations. It currently points to `https://groupnote.app`. Query parameters are excluded from these metadata URLs.
 
-After you own and attach a custom domain to this Worker, change `PUBLIC_SITE_ORIGIN` to its HTTPS origin. To enable permanent redirects, optionally add `MARKETING_REDIRECT_FROM` under `[vars]`, set to the old origin. Only public marketing requests on that explicitly configured old origin receive a 301 redirect. Campaign query parameters are preserved. Shared cards, organiser links and creator queries continue on their existing origin. Leave this optional setting absent until the new domain is attached and tested. No custom domain or redirect is configured by this change.
+For a future domain move, attach the domain to this Worker and change `PUBLIC_SITE_ORIGIN` to its HTTPS origin. To enable permanent redirects, add `MARKETING_REDIRECT_FROM` under `[vars]`, set to the old origin. Only public marketing requests on that explicitly configured old origin receive a 301 redirect. Campaign query parameters are preserved. Shared cards, organiser links and creator queries continue on their existing origin. Enable this optional setting only after the new domain is attached and tested; the current setting moves the old Workers marketing URLs to `groupnote.app`.
 
 ### Indexing protection
 
@@ -224,11 +339,11 @@ Only the seven public marketing URLs are in the sitemap. Requests with `card`, `
 
 ### Google Search Console setup after deployment
 
-The operator-provided Google HTML verification token is configured as `GOOGLE_SITE_VERIFICATION` in `wrangler.toml`. After publishing, return to the matching URL-prefix property in Search Console and click **Verify**, then submit the sitemap using the steps below. Keep this public token configured for ongoing ownership checks.
+The operator-provided Google HTML verification tokens are configured as a comma-separated `GOOGLE_SITE_VERIFICATION` value in `wrangler.toml`. Each non-empty distinct token is published as a separate escaped meta tag in the document head. Both the old and new property's supplied tags are retained during the domain move for ongoing ownership checks. After publishing, return to the matching URL-prefix property in Search Console and click **Verify**, then submit the sitemap using the steps below. These tags are public ownership identifiers, not credentials.
 
-1. In Google Search Console, add a **URL-prefix** property for `https://groupnote.sssafiullahhh.workers.dev/`, including HTTPS and the trailing slash. A URL-prefix property fits this hosted subdomain.
+1. In Google Search Console, add a **URL-prefix** property for `https://groupnote.app/`, including HTTPS and the trailing slash, or verify the `groupnote.app` Domain property using Google's supplied DNS record. Retain the old Workers URL-prefix property for monitoring the move.
 2. Choose **HTML tag** verification. The operator's public `GOOGLE_SITE_VERIFICATION` value is already configured under `[vars]` in `wrangler.toml`. For a different property, use the actual value supplied by its owner. The Worker inserts the escaped tag into the document head. This public verification value is not a credential. Publish changes only after approval, confirm the tag in the homepage's initial HTML, then click **Verify** in Search Console. Keep the token published for ongoing verification. If you choose Google's HTML-file method instead, put the exact supplied file in `public/` and publish it unchanged. [Ownership verification](https://support.google.com/webmasters/answer/9008080?hl=en)
-3. Open **Sitemaps**, submit `https://groupnote.sssafiullahhh.workers.dev/sitemap.xml`, and check the fetch status. [Sitemaps report](https://support.google.com/webmasters/answer/7451001?hl=en)
+3. Open **Sitemaps**, submit `https://groupnote.app/sitemap.xml`, and check the fetch status. [Sitemaps report](https://support.google.com/webmasters/answer/7451001?hl=en)
 4. Use **URL Inspection** for the homepage and important occasion URLs. Run **Test live URL** to check fetchability and indexing eligibility. An indexing request is optional after publication or a meaningful update; inspecting every URL manually is not required. Use only the clean public marketing URLs, and do not repeatedly submit unchanged URLs or the same unchanged sitemap.
 5. Revisit **URL Inspection** to check whether each URL is on Google and which canonical Google selected. Use the **Page indexing** report to investigate exclusions. A live test alone does not confirm indexing, and submission does not guarantee indexing or rankings. [URL Inspection](https://support.google.com/webmasters/answer/9012289/)
 
@@ -254,7 +369,7 @@ Google live tests execute page JavaScript and may appear as test landing visits 
 
 This upgrade adds a single server-rendered JSON-LD graph to each eligible HTTP 200 public marketing page: `WebSite`, `WebApplication` and the current `WebPage`. The application has one stable identity across all pages; the page title, description, canonical and graph URLs use `PUBLIC_SITE_ORIGIN`. Without that binding, the request origin is used for local previews. Only fixed public product information is included: the name, description, free access and a zero-price offer. No user/card content, reviews, ratings, personal details or query values are included. Valid schema.org markup is not a promise of Google rich results: Google's software-app rich-result requirements include a real rating or review, which we do not have and will not invent. [Schema vocabulary](https://schema.org/WebApplication), [Google software-app requirements](https://developers.google.com/search/docs/appearance/structured-data/software-app).
 
-The existing homepage FAQ now explicitly answers remote signing and supported occasions. Other answers already cover one-link signing, no accounts, free use, 200 messages per card, delivery, PDF export and invitation-link access. The six occasion pages already provide distinct examples and guidance. No extra explanation page, duplicate FAQ section, design change, dependency, analytics change or migration is needed. Failed HTML asset responses retain `noindex` and receive no canonical or structured data.
+The homepage FAQ answers remote signing and supported occasions. Other answers cover one-link signing, account-free access, current plan limits, delivery, PDF export and invitation-link access. The six occasion pages provide distinct examples and guidance. Failed HTML asset responses retain `noindex` and receive no canonical or structured data.
 
 `/robots.txt` retains `User-agent: *` and `Allow: /`, permitting Googlebot, Bingbot, OAI-SearchBot, PerplexityBot and other cooperative crawlers. Extra per-bot rules would duplicate that policy. This wildcard also permits GPTBot; this release does not change the operator's training-crawler policy. **OAI-SearchBot is for ChatGPT search; GPTBot is for model training, and permitting training is not required for search.** ChatGPT-User is for user-initiated retrieval, not automatic search discovery; robots rules may not apply to those requests. [Official OpenAI crawler documentation](https://developers.openai.com/api/docs/bots).
 
@@ -270,7 +385,7 @@ Deployment and manual verification checklist:
 2. Fetch `/` and all six occasion URLs: expect HTTP 200, exactly one indexable robots meta tag, `X-Robots-Tag: index, follow`, the clean canonical, factual visible copy and parseable JSON-LD. Check graph URLs against `PUBLIC_SITE_ORIGIN`; test with JavaScript disabled. Verify a dummy card/key URL, `?occasion=Birthday`, `/index.html` and `/api/health` remain noindex and private HTML has no JSON-LD. Keep real organiser keys out of logs and tools.
 3. In Search Console, retain the successful seven-URL sitemap. Inspect the homepage and a representative occasion page, run a live test, then compare saved crawl dates and canonical/indexing status after processing. Optionally request indexing once after publication. A passed live test is eligibility, not proof of indexing; do not repeatedly resubmit unchanged pages. The Schema Markup Validator can check vocabulary; Google's Rich Results Test may report the missing genuine review/rating for its optional app enhancement. Do not fabricate one to clear that report.
 4. Cloudflare dashboard settings are **outside this repository**. For an owned custom-domain zone, choose the account and domain → **AI Crawl Control → Security**, review the intended search crawlers and their **Action** settings; **Allow** is the documented choice for access. Then inspect **Security → Events** for blocked/challenged requests and the matching WAF/bot rule. If navigation differs, use dashboard search for AI Crawl Control and Security Events. An Allow selection there does not necessarily override another WAF or bot rule. Only adjust a demonstrated blocking rule narrowly after approval; do not turn off security globally or trust a spoofable user-agent string as verification. [Cloudflare crawler controls](https://developers.cloudflare.com/ai-crawl-control/features/manage-ai-crawlers/).
-5. Our current `workers.dev` hostname is not an owned DNS zone: do not assume those zone-level controls exist for it, or buy a domain/upgrade to reveal them. Inspect the actual available Worker/account controls; record unavailable controls as such. This code cannot override a Cloudflare edge rejection occurring before the Worker.
+5. The legacy `workers.dev` hostname is not an owned DNS zone. Its platform controls differ from the new `groupnote.app` zone. Inspect the actual available Worker/account controls; record unavailable controls as such. This code cannot override a Cloudflare edge rejection occurring before the Worker.
 6. To verify **real OAI-SearchBot** access, use available Cloudflare bot/security evidence for public-path requests and verify source IPs against OpenAI's published `https://openai.com/searchbot.json` ranges. Check for 200 HTML rather than 403, 429 or a challenge; a spoofed user-agent fetch proves only that agent text is not blocked. Do not retain private URL queries, organiser keys or card contents in diagnostics or add application IP tracking for this check. Account/security settings and real crawler-IP access have not been verified by this release.
 
 References: [Titles](https://developers.google.com/search/docs/appearance/title-link), [snippets](https://developers.google.com/search/docs/appearance/snippet), [helpful content](https://developers.google.com/search/docs/fundamentals/creating-helpful-content), [URL Inspection](https://support.google.com/webmasters/answer/9012289), [recrawl requests](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl).

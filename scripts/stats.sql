@@ -26,7 +26,7 @@ SELECT source,
   SUM(CASE WHEN event = 'create_open' THEN count ELSE 0 END) AS create_open_sessions,
   SUM(CASE WHEN event = 'card_created' THEN count ELSE 0 END) AS cards_created
 FROM acquisition_counts
-WHERE source IN ('direct', 'uni_email', 'other')
+WHERE source IN ('school_email', 'uni_email', 'google_ads', 'direct', 'other')
 GROUP BY source
 ORDER BY source;
 
@@ -35,6 +35,6 @@ SELECT day AS sydney_date, source,
   SUM(CASE WHEN event = 'create_open' THEN count ELSE 0 END) AS create_open_sessions,
   SUM(CASE WHEN event = 'card_created' THEN count ELSE 0 END) AS cards_created
 FROM acquisition_counts
-WHERE day >= date('now', '-14 days') AND source IN ('direct', 'uni_email', 'other')
+WHERE day >= date('now', '-14 days') AND source IN ('school_email', 'uni_email', 'google_ads', 'direct', 'other')
 GROUP BY day, source
 ORDER BY day, source;

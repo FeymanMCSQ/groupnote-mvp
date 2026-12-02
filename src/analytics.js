@@ -11,11 +11,11 @@ function linkStatement(env, id, source = null, guard = '1', args = []) {
     ON CONFLICT(card_id) DO NOTHING`).bind(randomToken(16), source, id, ...args);
 }
 
-export async function creationStatements(env, id, source) {
+export async function creationStatements(env, id, source, adminHash) {
   const key = await eventKey('card_created', id);
-  return [linkStatement(env, id, source), env.DB.prepare(`INSERT INTO card_events(event_id,analytics_id,event,occurred_at,source)
+  return [linkStatement(env, id, source, 'admin_hash=?', [adminHash]), env.DB.prepare(`INSERT INTO card_events(event_id,analytics_id,event,occurred_at,source)
     SELECT ?,a.analytics_id,'card_created',c.created_at,a.source FROM card_analytics a JOIN cards c ON c.id=a.card_id
-    WHERE c.id=? ON CONFLICT(event_id) DO NOTHING`).bind(key, id)];
+    WHERE c.id=? AND c.admin_hash=? ON CONFLICT(event_id) DO NOTHING`).bind(key, id, adminHash)];
 }
 
 export async function contributionStatements(env, id, messageId) {
@@ -37,7 +37,7 @@ export async function deletionStatements(env, id, adminHash) {
 
 // D1 batches are transactional. Analytics failures roll the batch back, then
 // retry only the operational statements. Filtering never skips the mutation.
-export async function mutate(env, operations, analytics = null, before = false) {
+export async function mutate(env, operations, analytics = null, before = false, requireAll = false) {
   if (analytics) {
     try {
       const extra = await analytics();
@@ -48,7 +48,7 @@ export async function mutate(env, operations, analytics = null, before = false) 
   if (operations.length > 1) {
     try { return (await env.DB.batch(operations))[0]; }
     catch (error) {
-      if (!/no such table:.*card_creation_requests/i.test(String(error))) throw error;
+      if (requireAll || !/no such table:.*card_creation_requests/i.test(String(error))) throw error;
     }
   }
   return operations[0].run();

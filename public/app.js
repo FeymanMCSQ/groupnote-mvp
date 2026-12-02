@@ -1,4 +1,5 @@
 import {occasions,templates,getTemplate,defaultTemplate,suggestedTitle,templateClass,templateStyle,overline,decoration,miniature} from './templates.js';
+import {acquisitionSource} from './acquisition-sources.js';
 
 // A browser-only opt-out contains no identifier and is never stored in D1.
 const analyticsPreference = (() => {
@@ -25,13 +26,10 @@ const analyticsPreference = (() => {
 const acquisition = (() => {
   if (analyticsPreference.excluded) return {source: 'direct', track() {}};
   try {
-    // Keep campaign labels in sync with src/worker.js.
-    const sources = new Set(['direct', 'uni_email', 'other']);
-    const normalize = value => value == null ? 'direct' : sources.has(value) ? value : 'other';
     const params = new URLSearchParams(location.search);
     let source = 'direct';
-    try { source = normalize(sessionStorage.getItem('groupnote-source')); } catch {}
-    if (!params.has('card') && !params.has('key') && params.has('src')) source = normalize(params.get('src'));
+    try { source = acquisitionSource(sessionStorage.getItem('groupnote-source')); } catch {}
+    if (!params.has('card') && !params.has('key') && params.has('src')) source = acquisitionSource(params.get('src'));
     try { sessionStorage.setItem('groupnote-source', source); } catch {}
     const seen = new Set();
     const formatter = new Intl.DateTimeFormat('en-AU', {
@@ -102,12 +100,23 @@ const views={home:$('#homeView'),create:$('#createView'),card:$('#cardView'),sam
 let currentCard=null,cardId=null,ownerKey=null,pollTimer=null,toastTimer=null;
 const landingOccasion=$('#homeView')?.dataset?.occasion;
 const initialRobots=$('meta[name="robots"]')?.content;
+const checkoutStorageKey='groupnote-checkout-return';
+const checkoutOwnerStorage=id=>`groupnote-checkout-owner-${id}`;
+const openCheckoutLink=href=>{
+  const link=document.createElement('a');
+  link.href=href;
+  link.rel='noreferrer';
+  link.click();
+};
+const audPrice=price=>`A$${(price.amount/100).toFixed(2)}`;
+const claimFragment='#create?claim=';
+const complimentaryClaim=()=>location.hash.startsWith(claimFragment)?location.hash.slice(claimFragment.length):null;
 let presetApplied=false;
 const turn = view => {
   for(const [key,el] of Object.entries(views))el.classList.toggle('hidden',key!==view);
   if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
   window.scrollTo({top:0,behavior:'instant'});
-  acquisition.track(view);
+  if(!new URLSearchParams(location.search).has('checkout'))acquisition.track(view);
   $('meta[name="robots"]')?.setAttribute?.('content',view==='home'?initialRobots||'noindex, nofollow':'noindex, nofollow');
 };
 const toast=(text)=>{clearTimeout(toastTimer);const el=$('#toast');el.textContent=text;el.classList.remove('hidden');toastTimer=setTimeout(()=>el.classList.add('hidden'),3500)};
@@ -118,19 +127,42 @@ const api=async(path,options={})=>{
  if(!res.ok)throw Error(data.error||'Something went wrong.');
  return data;
 };
+function recoverCheckout(){
+ const outcome=new URLSearchParams(location.search).get('checkout');
+ if(outcome!=='complete'&&outcome!=='cancel')return;
+ try{
+  const pending=JSON.parse(sessionStorage.getItem(checkoutStorageKey)||'null');
+  sessionStorage.removeItem(checkoutStorageKey);
+  if(!pending||!/^[a-f0-9]{24}$/.test(pending.id)||!/^[a-f0-9]{48}$/.test(pending.key))return;
+  sessionStorage.setItem(checkoutOwnerStorage(pending.id),pending.key);
+  history.replaceState({checkoutOwner:pending.id},'',`/?card=${pending.id}`);
+  toast(outcome==='cancel'?'Checkout closed. You can return to it from this card.':'If payment completes, your card will update after Stripe confirms it.');
+ }catch{}
+}
 const routes = () => {
  const qs=new URLSearchParams(location.search);
  const id=qs.get('card');
  if(id && /^[a-f0-9]{24}$/.test(id)){
    cardId=id;ownerKey=qs.get('key')||null;
+   if(!ownerKey&&history.state?.checkoutOwner===id){
+     try{ownerKey=sessionStorage.getItem(checkoutOwnerStorage(id))}catch{}
+   }
+   const share=$('#cardShare');
+   share.classList.toggle('organiser-share',!!ownerKey);
+   if(ownerKey)$('#ownerBanner').before(share);
+   else $('#cardMain').after(share);
+   $('#jumpToSign').classList.add('hidden');
    turn('card');loadCard();return;
  }
- if(location.hash==='#create'){
+ const claim=complimentaryClaim();
+ if(location.hash==='#create'||claim!==null){
    const occasion=qs.get('occasion')||landingOccasion;
    if(Object.hasOwn(occasions,occasion)&&!presetApplied){
      $('#occasion').value=occasion;
      chooseOccasion();presetApplied=true;
    }
+   createPlan.textContent=claim===null?normalCreatePlan:'Complimentary card link. Create a card with up to 100 messages at no charge.';
+   createPlan.classList.toggle('hidden',!createPlan.textContent);
    turn('create');return;
  }
  if(location.hash==='#sample'){turn('sample');return;}
@@ -154,6 +186,16 @@ $('#navHow').addEventListener('click',e=>{if(!views.home.classList.contains('hid
 $('#year').textContent=new Date().getFullYear();
 
 const form=$('#createForm');
+const createPlan=$('#createPlan');
+try{
+ const offer=JSON.parse($('meta[name="groupnote-card-plans"]')?.content||'null');
+ if(createPlan&&offer){
+  createPlan.textContent=`Free includes ${offer.free} messages per card.`+
+    (offer.purchaseAvailable?` An organiser can upgrade to ${offer.plus} total with Plus for ${audPrice(offer.price)} once.`:'');
+  createPlan.classList.remove('hidden');
+ }
+}catch{}
+const normalCreatePlan=createPlan.textContent||'';
 let createAttempt=null, messageAttempt=null;
 let titleEdited=!!$('#title').value;
 function requestAttempt(fields,previous) {
@@ -196,12 +238,17 @@ form.addEventListener('submit',async e=>{
  const btn=$('#createSubmit');btn.disabled=true;btn.firstChild.textContent='Creating your card… ';
  const fields=Object.fromEntries(new FormData(form));
  fields.acquisitionSource=acquisition.source;
+ const claim=complimentaryClaim();
+ if(claim!==null)fields.complimentaryClaim=claim;
  if(analyticsPreference.excluded)fields.excludeFromAnalytics=true;
  createAttempt=requestAttempt(fields,createAttempt);
  try{
   const result=await api('/api/cards',{method:'POST',body:JSON.stringify(fields)});
   const id=result.id,key=result.ownerKey;
   createAttempt=null;
+  if(claim!==null&&complimentaryClaim()===claim){
+   try{history.replaceState({},'',`${location.pathname}${location.search}#create`)}catch{}
+  }
   // The organiser's private link includes a key: share the *invite* link, never this one.
   try{localStorage.setItem(`groupnote-owner-${id}`,key)}catch{}
   nav('card',`card=${encodeURIComponent(id)}&key=${encodeURIComponent(key)}`);
@@ -234,7 +281,7 @@ const loadCard=async(silent=false)=>{
   if(cardId!==c.id||views.card.classList.contains('hidden'))return;
   const msgCountBefore=currentCard?.messages.length;
   currentCard=c;
-  lifecycle.invite(c.id);
+  if(!ownerKey)lifecycle.invite(c.id);
   const design=getTemplate(c.theme);
   $('#cardCover').className=templateClass(design,'card-display');
   $('#cardCover').setAttribute('style',templateStyle(design));
@@ -246,13 +293,30 @@ const loadCard=async(silent=false)=>{
   $('#cardMain .card-mark').innerHTML=decoration(design,c.occasion);
   $('#messageCount').textContent=c.messages.length;
   if(msgCountBefore!==c.messages.length || !silent)drawMessages(c.messages);
-  $('#signSection').classList.toggle('hidden',c.is_closed);
+  const full=!!c.message_limit&&c.messages.length>=c.message_limit;
+  $('#signSection').classList.toggle('hidden',c.is_closed||full);
+  $('#jumpToSign').classList.toggle('hidden',!!ownerKey||c.is_closed||full);
   $('#closedNote').classList.toggle('hidden',!c.is_closed);
+  $('#fullNote')?.classList.toggle('hidden',c.is_closed||!full);
+  const plan=$('#cardPlan');
+  if(plan){
+   plan.classList.toggle('hidden',!c.message_limit);
+   plan.textContent=c.message_limit?`${c.card_plan==='plus'?'Plus':'Free'} · ${c.messages.length} of ${c.message_limit} messages`:'';
+  }
+  const upgrade=$('#upgradeCard');
+  if(upgrade){
+   const available=!!(ownerKey&&c.purchase_available&&c.plus_price);
+   upgrade.classList.toggle('hidden',!available);
+   upgrade.classList.toggle('btn-dark',full&&!c.is_closed);
+   upgrade.classList.toggle('btn-outline',!full||c.is_closed);
+   upgrade.textContent=available?`Upgrade to ${c.plus_limit} messages · ${audPrice(c.plus_price)}`:'';
+  }
   $('#ownerBanner').classList.toggle('hidden',!ownerKey);
   $('#toggleClose').textContent=c.is_closed?'Reopen messages':'Close messages';
   if(!pollTimer)pollTimer=setInterval(()=>{if(!document.hidden&&cardId)loadCard(true)},15000);
  }catch(err){if(!silent){toast(err.message);$('#cardTitle').textContent='Card unavailable';$('#cardIntro').textContent='Please check the invite link.';$('#signSection').classList.add('hidden');}}
 };
+$('#jumpToSign').onclick=()=>$('#messageAuthor').focus();
 $('#messageForm').addEventListener('submit',async e=>{
  e.preventDefault();error('#messageError','');
  const btn=$('#postMessage');btn.disabled=true;btn.firstChild.textContent='Adding your message… ';
@@ -270,12 +334,47 @@ $('#messageForm').addEventListener('submit',async e=>{
  }catch(err){error('#messageError',err.message)}finally{btn.disabled=false;btn.firstChild.textContent='Add my message '}
 });
 $$('#emojiChoices label').forEach(label=>label.onclick=()=>{$$('#emojiChoices label').forEach(x=>x.classList.remove('chosen'));label.classList.add('chosen')});
+const upgradeButton=$('#upgradeCard');
+if(upgradeButton)upgradeButton.onclick=async()=>{
+ if(!cardId||!ownerKey||!currentCard?.purchase_available)return;
+ const id=cardId,key=ownerKey;
+ const pending=JSON.stringify({id,key});
+ let leaving=false;
+ upgradeButton.disabled=true;
+ try{
+  if(currentCard.checkout_origin){
+   const target=new URL(currentCard.checkout_origin);
+   if(target.protocol!=='https:'||target.origin!==currentCard.checkout_origin)throw Error('Checkout is currently unavailable.');
+   target.search=new URLSearchParams({card:id,key}).toString();
+   openCheckoutLink(target.href);
+   return;
+  }
+  try{sessionStorage.setItem(checkoutStorageKey,pending)}
+  catch{throw Error('Allow session storage in this tab to return to your organiser view after checkout.')}
+  const result=await api(`/api/cards/${id}/checkout`,{method:'POST',body:JSON.stringify({
+   ownerKey:key,excludeFromAnalytics:analyticsPreference.excluded
+  })});
+  const url=new URL(result.url);
+  if(url.origin!=='https://checkout.stripe.com'||url.username||url.password)throw Error('Checkout is currently unavailable.');
+  if(cardId===id&&ownerKey===key&&!views.card.classList.contains('hidden')){
+   openCheckoutLink(url.href);
+   leaving=true;
+  }
+ }catch(err){toast(err.message)}
+ finally{
+  if(!leaving){
+   try{if(sessionStorage.getItem(checkoutStorageKey)===pending)sessionStorage.removeItem(checkoutStorageKey)}catch{}
+  }
+  upgradeButton.disabled=false;
+ }
+};
 $('#deleteCard').onclick=async()=>{
  if(!ownerKey||!cardId)return;
  if(!window.confirm('Permanently delete this card and all its messages? This cannot be undone.'))return;
  try{
   await api(`/api/cards/${cardId}`,{method:'DELETE',body:JSON.stringify({ownerKey,...(analyticsPreference.excluded?{excludeFromAnalytics:true}:{})})});
   try{localStorage.removeItem(`groupnote-owner-${cardId}`)}catch{}
+  try{sessionStorage.removeItem(checkoutOwnerStorage(cardId))}catch{}
   currentCard=null;cardId=null;ownerKey=null;form.reset();titleEdited=false;chooseOccasion();nav('home');toast('Card permanently deleted.');
  }catch(err){toast(err.message)}
 };
@@ -300,5 +399,6 @@ $('#nativeShare').onclick=async()=>{
 };
 $('#cardPrint').onclick=()=>window.print();
 chooseOccasion();
+recoverCheckout();
 routes();
 if(analyticsPreference.notice)toast(analyticsPreference.notice);

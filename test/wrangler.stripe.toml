@@ -1,0 +1,24 @@
+# Local sandbox test configuration. Use only with --local.
+name = "groupnote-stripe-sandbox"
+main = "../src/worker.js"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
+
+[vars]
+GROUPNOTE_CARD_LIMITS_ENABLED = "true"
+GROUPNOTE_PURCHASES_ENABLED = "false"
+STRIPE_MODE = "test"
+STRIPE_RETURN_ORIGIN = "http://localhost:8787"
+
+[assets]
+directory = "../public"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/", "/index.html", "/farewell-card", "/farewell-card/*", "/birthday-card", "/birthday-card/*", "/thank-you-card", "/thank-you-card/*", "/diwali-card", "/diwali-card/*", "/christmas-card", "/christmas-card/*", "/new-year-card", "/new-year-card/*", "/sitemap.xml", "/robots.txt"]
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "groupnote-stripe-local"
+database_id = "00000000-0000-4000-8000-000000000001"
+migrations_dir = "../migrations"

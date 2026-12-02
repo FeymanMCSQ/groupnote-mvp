@@ -24,3 +24,74 @@
 .footer-links{flex-wrap:wrap}
 a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #52765d;outline-offset:5px}
 @media(max-width:690px){.occasion-view .hero-shell{grid-template-columns:minmax(0,1fr);gap:35px;padding-bottom:40px}.occasion-view .hero-copy h1{font-size:46px}.occasion-example{max-width:340px}.occasion-example .live-preview{min-height:300px}.occasion-faq{margin:45px auto}.occasion-faq h2{font-size:30px}.footer-links{gap:16px}}
+/* The homepage reuses the finished sample's cover and message styles. */
+.home-example {
+  max-width: 1058px;
+  margin: 70px auto;
+  padding: 0 24px;
+}
+.home-example > h2 {
+  font-family: 'DM Serif Display', Georgia, serif;
+  font-size: 36px;
+  font-weight: 400;
+  line-height: 1.15;
+  margin-bottom: 12px;
+}
+.example-caption, .example-occasions {
+  color: #5d665e;
+  font-size: 14px;
+  line-height: 1.75;
+}
+.example-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  margin-top: 28px;
+}
+.home-example .sample-cover {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 32px 24px;
+}
+.home-example .sample-messages {
+  grid-template-columns: 1fr;
+  margin: 0;
+  max-width: none;
+}
+.home-example .message-bubble {
+  min-height: 0;
+}
+.example-occasions {
+  margin-top: 24px;
+}
+.example-occasions a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 700px) {
+  .home-example {
+    margin: 45px auto;
+  }
+  .home-example > h2 {
+    font-size: 30px;
+  }
+  .example-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card-share.organiser-share {
+  margin: 0 0 16px;
+  padding: 18px 22px;
+  gap: 16px;
+}
+.organiser-share .kicker { display: none; }
+.organiser-share h2 { font-size: 24px; margin: 0 0 6px; }
+.organiser-share p { margin: 0; }
+.sign-section, #fullNote, #closedNote { margin-bottom: 20px; }
+.guest-sign-action { margin-bottom: 16px; }
+
+@media (max-width: 690px) {
+  .organiser-share .share-actions { margin-top: 14px; }
+}

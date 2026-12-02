@@ -37,7 +37,7 @@ for(const [occasion,entry] of Object.entries(occasions).filter(([,entry])=>entry
   assert.ok(!landing.includes('class="hero-collections"'));
   assert.match(landing,/Create free card/);
   assert.match(landing,/No accounts needed/);
-  assert.equal((landing.match(/<details>/g)||[]).length,4);
+  assert.equal((landing.match(/<details>/g)||[]).length,5);
   assert.match(landing,/For example,/); // Useful occasion-specific message guidance is present in initial HTML.
   assert.match(html,/id="createForm"/); // One existing creator, no parallel workflow.
   assert.equal((html.match(/id="createForm"/g)||[]).length,1);
@@ -69,7 +69,8 @@ test('homepage keeps its emotional hook while explaining signing, access and PDF
  const faq=home.slice(home.indexOf('<section class="occasion-faq"'),home.indexOf('<div class="bottom-banner"'));
  assert.equal((faq.match(/<details>/g)||[]).length,6);
  assert.match(faq,/different places or time zones/);
- assert.match(faq,/up to 200 messages/);
+ assert.doesNotMatch(faq,/200 messages|unlimited/i);
+ assert.match(faq,/Sending the finished card link and saving a PDF are free/);
  assert.match(faq,/Anyone with the invitation link can read/);
  assert.match(faq,/no sign-in or password check/);
  assert.match(faq,/private organiser link/);
@@ -78,6 +79,26 @@ test('homepage keeps its emotional hook while explaining signing, access and PDF
  assert.match(faq,/Save as PDF/);
  assert.ok(!html.includes('<!-- home-faq -->'));
  assert.equal((home.match(/id="faqHeading"/g)||[]).length,1);
+});
+
+test('all public marketing FAQs use the same enabled offer as the creator',async()=>{
+ const enabled={...env,PUBLIC_SITE_ORIGIN:'https://local.test',STRIPE_RETURN_ORIGIN:'https://local.test',STRIPE_MODE:'live',
+  GROUPNOTE_CARD_LIMITS_ENABLED:'true',GROUPNOTE_PURCHASES_ENABLED:'true',STRIPE_LIVE_ACCOUNT_ID:'acct_fixture',
+  STRIPE_PLUS_PRICE_ID:'price_fixture',STRIPE_API_KEY:['rk','live','fixture'].join('_'),STRIPE_WEBHOOK_SECRET:['whsec','fixture'].join('_')};
+ const paths=['/',...Object.values(occasions).filter(entry=>entry.slug).map(entry=>`/${entry.slug}`)];
+ for(const path of paths){
+  const html=await (await send(path,{},enabled)).text();
+  assert.match(html,/New cards include up to 10 free messages/);
+  assert.match(html,/unlock 100 total messages for a one-time payment of A\$6\.99/);
+  assert.match(html,/Sending the finished card link and saving a PDF are free/);
+  assert.doesNotMatch(html,/200 messages|unlimited/i);
+ }
+ const custom=await (await send('/christmas-card',{}, {...enabled,GROUPNOTE_FREE_MESSAGE_LIMIT:'17',GROUPNOTE_PLUS_MESSAGE_LIMIT:'42'})).text();
+ assert.match(custom,/up to 17 free messages/);
+ assert.match(custom,/unlock 42 total messages/);
+ const paused=await (await send('/',{}, {...enabled,GROUPNOTE_PURCHASES_ENABLED:'false'})).text();
+ assert.match(paused,/up to 10 free messages/);
+ assert.doesNotMatch(paused,/one-time payment of A\$6\.99/);
 });
 
 test('homepage renders six linked design previews in the hero before the how-it-works section',async()=>{
@@ -93,6 +114,30 @@ test('homepage renders six linked design previews in the hero before the how-it-
   assert.ok(preview.includes(occasion));
  }
  assert.ok(!html.includes('<!-- collection-preview -->'));
+});
+
+test('homepage shows the full fictional sample without JavaScript and reuses the existing interactive example', async () => {
+ const html = await (await send('/?src=uni_email')).text();
+ const home = html.slice(html.indexOf('<section id="homeView"'), html.indexOf('<!-- home:end -->'));
+ const example = /<section class="home-example"[\s\S]*?<\/section>/.exec(home)?.[0];
+ assert.ok(example, 'Finished example belongs to the visible home view');
+ assert.ok(!example.includes('class="hidden'));
+ assert.match(example, /aria-labelledby="exampleHeading"/);
+ assert.match(example, /fictional names and messages/);
+ assert.match(example, /FOR ALEX, FROM ALL OF US/);
+ assert.equal((example.match(/class="message-bubble"/g) || []).length, 3);
+ for (const name of ['Maya', 'Jamie', 'Priya']) assert.ok(example.includes(name));
+ const sample = /<!-- sample-content:start -->([\s\S]*?)<!-- sample-content:end -->/.exec(html)[1];
+ assert.ok(example.includes(sample), 'The public and interactive examples use the same fixed content');
+ assert.ok(!sample.includes('id="'), 'Reusing the sample cannot duplicate interactive element IDs');
+ assert.ok(!example.includes('<!-- finished-example -->'));
+ for (const path of ['/farewell-card', '/birthday-card', '/thank-you-card']) {
+  assert.ok(example.includes(`href="${path}"`));
+  const occasion = await (await send(path)).text();
+  assert.ok(!occasion.includes('id="finished-example"'), 'Occasion pages keep their own relevant examples');
+ }
+ assert.match(home, /private organiser link to manage contributions/);
+ assert.match(home, /Close contributions when everyone has signed/);
 });
 
 test('private links, creator queries and API content are noindex, without private values in HTML',async()=>{
@@ -196,16 +241,38 @@ test('sitemap lists only seven public marketing pages, and robots allows noindex
  assert.equal(await (await send('/sitemap.xml',{method:'HEAD'})).text(),'');
 });
 
+test('verification retains old and new property tokens in the head without duplicates or empty tags',async()=>{
+ const html=await (await send('/',{}, {...env,GOOGLE_SITE_VERIFICATION:' old-token, new-token,old-token, , '})).text();
+ const head=html.match(/<head>([\s\S]*?)<\/head>/)[1];
+ assert.deepEqual([...head.matchAll(/<meta name="google-site-verification" content="([^"]*)"\/>/g)].map(match=>match[1]),['old-token','new-token']);
+ assert.equal((html.match(/name="google-site-verification"/g)||[]).length,2);
+ const unconfigured=await (await send('/',{},env)).text();
+ assert.ok(!unconfigured.includes('name="google-site-verification"'));
+});
+
 test('public origin, optional real verification token and opt-in marketing redirects are configurable',async()=>{
  const bindings={...env,GOOGLE_SITE_VERIFICATION:'actual-token-"<&',MARKETING_REDIRECT_FROM:'https://old.example'};
  const html=await (await send('/',{},bindings)).text();
  assert.match(html,/name="google-site-verification" content="actual-token-&quot;&lt;&amp;"/);
- const redirect=await worker.fetch(new Request('https://old.example/farewell-card?src=uni_email'),bindings);
- assert.equal(redirect.status,301);
- assert.equal(redirect.headers.get('location'),site+'/farewell-card?src=uni_email');
- const privatePage=await worker.fetch(new Request('https://old.example/?card='+ 'a'.repeat(24)+'&key=test'),bindings);
- assert.equal(privatePage.status,200);
- assert.equal(privatePage.headers.get('location'),null);
+ const paths = ['/', ...Object.values(occasions).filter(entry => entry.slug).map(entry => '/' + entry.slug)];
+ for (const path of paths) {
+  const redirect = await worker.fetch(new Request('https://old.example' + path + '?src=uni_email&analytics=off'), bindings);
+  assert.equal(redirect.status, 301);
+  assert.equal(redirect.headers.get('location'), site + path + '?src=uni_email&analytics=off');
+  const destination = await worker.fetch(new Request(site + path), bindings);
+  assert.equal(destination.status, 200);
+  assert.equal(destination.headers.get('location'), null);
+ }
+ for (const query of ['?card=' + 'a'.repeat(24), '?card=' + 'a'.repeat(24) + '&key=test', '?key=test', '?occasion=Birthday']) {
+  const privatePage = await worker.fetch(new Request('https://old.example/' + query), bindings);
+  assert.equal(privatePage.status, 200);
+  assert.equal(privatePage.headers.get('location'), null);
+  assert.equal(privatePage.headers.get('x-robots-tag'), 'noindex, nofollow');
+ }
+ const oldHealth = await worker.fetch(new Request('https://old.example/api/health'), {...bindings, DB:{}});
+ assert.equal(oldHealth.status, 200);
+ assert.equal(oldHealth.headers.get('location'), null);
+ assert.equal(oldHealth.headers.get('x-robots-tag'), 'noindex, nofollow');
 });
 
 test('Christmas and every existing occasion persist through the same card, contributor and organiser API',async()=>{

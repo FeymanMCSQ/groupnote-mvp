@@ -10,9 +10,14 @@
     "db:remote": "wrangler d1 migrations apply groupnote-db --remote",
     "demo": "node --experimental-sqlite test/local-server.mjs",
     "stats": "node scripts/stats.mjs",
+    "upgrade:comp": "node scripts/grant-complimentary-upgrade.mjs",
+    "upgrade:link": "node scripts/create-complimentary-link.mjs",
     "test": "node --experimental-sqlite --experimental-vm-modules --test test/*.test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
+  },
+  "dependencies": {
+    "stripe": "23.2.0"
   }
 }
