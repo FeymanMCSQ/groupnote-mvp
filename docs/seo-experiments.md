@@ -24,7 +24,11 @@ The supplied Search Console baseline for 16 November–3 December 2026 is 76 imp
 | `/` and `/thank-you-card` | One contextual link to the experiment on each page |
 | `/sitemap.xml` | One additional canonical URL |
 
-**Release status** Pending production deployment. Record the deployed commit and live checks here after publishing.
+**Experiment commit** `878b1818cfee0556ed1b346a0d783dd2d26754a0` on GitHub `main`.
+
+**Release status on 4 December** Awaiting explicit production approval. Automatic approval review rejected publishing the Worker because the deployment instruction was conditional. The Wrangler dry run passed. All 91 automated tests passed, and local Chrome verified the server-rendered content at 320, 390 and 1365 px and the Thank you creation and guest-signing flow with school-email attribution.
+
+Read-only production checks passed for API health, the general thank-you canonical and a private-link variant’s noindex header. The live teacher URL still serves the noindex app fallback, and the live sitemap still contains seven URLs. Start the review clock once the new page is live.
 
 ### Readout
 
