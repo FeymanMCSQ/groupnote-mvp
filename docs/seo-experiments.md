@@ -26,9 +26,11 @@ The supplied Search Console baseline for 16 November–3 December 2026 is 76 imp
 
 **Experiment commit** `878b1818cfee0556ed1b346a0d783dd2d26754a0` on GitHub `main`.
 
-**Release status on 4 December** Awaiting explicit production approval. Automatic approval review rejected publishing the Worker because the deployment instruction was conditional. The Wrangler dry run passed. All 91 automated tests passed, and local Chrome verified the server-rendered content at 320, 390 and 1365 px and the Thank you creation and guest-signing flow with school-email attribution.
+**Release status** Live from 5 December 2026 (Australia/Sydney). Cloudflare deployed Worker version `e388e5e6-78f7-4f95-9c8d-ee34b8ce8b14` from `6104a063560bf65b3abcc9f27ebc111397ee22b0`, which includes the experiment commit and a documentation-only follow-up. All 91 automated tests passed. Local Chrome verified the initial content at 320, 390 and 1365 px and the Thank you creation and guest-signing flow with school-email attribution.
 
-Read-only production checks passed for API health, the general thank-you canonical and a private-link variant’s noindex header. The live teacher URL still serves the noindex app fallback, and the live sitemap still contains seven URLs. Start the review clock once the new page is live.
+Read-only production checks verified all eight public marketing routes. The teacher URL returned HTTP 200 with indexable initial HTML, one main heading, distinct metadata, its own canonical URL and the current offer. Both contextual links, the eight-URL sitemap, robots.txt, the legacy-host redirect, API health and noindex on private and query URLs passed.
+
+Search Console’s saved inspection on launch day reported “URL is unknown to Google”. The public sitemap contains the new URL. A one-time indexing request in URL Inspection is optional. [Google’s recrawl guidance](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl)
 
 ### Readout
 
@@ -38,8 +40,6 @@ Use `npm run stats` for existing aggregate attributed card creations. A tagged `
 
 | Checkpoint | Date (Sydney) | Review |
 | --- | --- | --- |
-| 7 days | 11 December 2026 | Record discovery and indexing status, initial non-branded impressions and clicks, and available attributed creations. |
-| 14 days | 18 December 2026 | Repeat the metrics. Look at reported queries to see whether they match the class-organiser audience. |
-| 30 days | 3 January 2027 | Compare the four weeks of metrics with the general thank-you page and decide whether further work is warranted. |
-
-Checkpoint dates assume a 4 December release. Shift them if publication moves.
+| 7 days | 12 December 2026 | Record discovery and indexing status, initial non-branded impressions and clicks, and available attributed creations. |
+| 14 days | 19 December 2026 | Repeat the metrics. Look at reported queries to see whether they match the class-organiser audience. |
+| 30 days | 4 January 2027 | Compare the four weeks of metrics with the general thank-you page and decide whether further work is warranted. |
