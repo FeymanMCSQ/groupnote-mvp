@@ -1,6 +1,7 @@
 // Only fixed marketing copy is interpolated. Never render card data or query values.
-import {occasions,defaultTemplate,miniature,escapeHtml as escape} from '../public/templates.js';
+import {occasions,templates,defaultTemplate,miniature,escapeHtml as escape} from '../public/templates.js';
 import {checkoutOrigin, newCardLimits, PLUS_PRICE} from './card-plans.js';
+const teacherPath = '/teacher-thank-you-card';
 const pages = {
  '/farewell-card': {
   occasion:'Farewell', title:'Free Online Group Farewell Cards | GroupNote',
@@ -37,6 +38,22 @@ const pages = {
   note:'Thank you for all the little things you do. They make a bigger difference than you know.',
   steps:['Choose a thoughtful look','Pick a floral or handwritten-inspired design and personalise your thank-you message.', 'Gather the gratitude','Share one signing link with everyone who wants to say thanks. Contributors sign without accounts.', 'Deliver your appreciation','Send the finished card link, or save a PDF to print and give in person.'],
   faqs:[['Can our society thank a volunteer together?','Yes. Start one card and pass the invitation link to members. Each person can add a name and message without signing up.'],['Can I write my own thank-you title?','Yes. All suggested titles are editable. Changing designs keeps the title you have written yourself.'],['Can late contributors still sign?','Keep your private organiser link to reopen contributions if you have already closed the card.']]
+ },
+ [teacherPath]: {
+  occasion:'Thank you', title:'Teacher Thank You Card From the Whole Class | GroupNote',
+  description:'Organise an online teacher thank-you card from the class. Share one signing link with families and find message ideas for parents and children.',
+  heading:'A teacher thank-you card', emphasis:'from the whole class.',
+  intro:'Organising an end-of-term thank-you? Give every family one place to leave a note for the teacher, from a child’s favourite classroom memory to a parent’s thanks.',
+  steps:[
+   'Start one card for the class','Choose a design and add the teacher’s name and a greeting from your class. Keep the private organiser link for yourself.',
+   'Send families the invite link','Use Copy invite link and post it in the parent chat or class email. Give families a date to sign by and suggest a short note each. They can sign without an account.',
+   'Give the teacher the finished card','Close contributions using your organiser link. Then send the teacher the same invite link so they can read everyone’s notes, or save a PDF to print.'
+  ],
+  faqs:[
+   ['What should I send to the parent group?', 'Try this: “We’re making a thank-you card for our teacher. If you’d like to join in, add a short note with your child by Thursday: [invite link]. A favourite memory is plenty.”'],
+   ['Can siblings or a parent and child sign together?', 'Yes. A family can put both voices in one message and sign it together. Count messages when planning how much space the class needs.'],
+   ['Who can see the messages before we give the card?', 'Anyone with the invitation link can read the card, so share it with the signing group and wait until it’s ready to send it to the teacher.']
+  ]
  },
  '/diwali-card': {
   occasion:'Diwali', title:'Free Online Group Diwali Cards | GroupNote',
@@ -117,25 +134,53 @@ function collectionPreview() {
  return `<section class="hero-collections" aria-labelledby="collectionsHeading"><p class="kicker">A LITTLE LOOK AT OUR CARDS</p><h2 id="collectionsHeading">Pick your occasion.</h2><div class="collection-grid">${collections.map(([occasion,entry])=>`<a class="collection-preview" href="/${entry.slug}">${miniature(defaultTemplate(occasion),{occasion})}<span class="collection-name">${escape(occasion)} <span aria-hidden="true">↗</span></span><span class="collection-caption">2 designs to make your own</span></a>`).join('')}</div></section>`;
 }
 
-function landing(page, plans) {
+function teacherDesigns() {
+ const designs=templates.filter(template=>template.occasion==='Thank you');
+ return `<section class="occasion-example" aria-label="Example teacher thank-you card designs">
+ <p class="preview-label">THANK-YOU CARD DESIGNS</p><div class="teacher-designs">${designs.map(template=>`<figure>${miniature(template,{title:'Thank you, teacher!'})}<figcaption>${escape(template.name)}</figcaption></figure>`).join('')}</div>
+ </section>`;
+}
+
+function teacherMessages() {
+ return `<section class="home-example" aria-labelledby="teacherMessagesHeading">
+ <h2 id="teacherMessagesHeading">What to write in a teacher thank-you card</h2>
+ <p class="example-caption">Pick one moment and say why it mattered. A lesson, an encouraging word or a new skill gives the teacher something to remember. Children can say their note out loud and have an adult type it in their own words.</p>
+ <div class="example-layout">
+  <section class="message-bubble" aria-labelledby="parentMessagesHeading"><h3 id="parentMessagesHeading">From parents</h3>
+   <p>“Thank you for giving our quiet reader time to finish a sentence in front of the class. Hearing ‘I read the whole page today’ on the way home was a big moment for us.”</p>
+   <p>“Your seed-growing project turned our kitchen windowsill into a science bench. Thank you for making curiosity something our family gets to share.”</p>
+  </section>
+  <section class="message-bubble" aria-labelledby="childMessagesHeading"><h3 id="childMessagesHeading">From children</h3>
+   <p>“I liked how you let us try our paper bridges again after they fell. Mine held seven blocks the second time!”</p>
+   <p>“Thank you for helping me find someone to play with when I was new. Now I know who to look for at lunch.”</p>
+  </section>
+ </div>
+ </section>`;
+}
+
+function landing(path, page, plans) {
+ const teacher=path===teacherPath;
  const cta=`/?occasion=${encodeURIComponent(page.occasion)}#create`;
  const related=Object.entries(occasions).filter(([occasion,entry])=>entry.slug&&occasion!==page.occasion);
  return `<section id="homeView" class="home-view occasion-view" data-occasion="${page.occasion}">
- <div class="hero-shell"><div class="hero-copy"><p class="eyebrow">A GROUPNOTE FOR ${page.occasion.toUpperCase()}</p><h1>${page.heading}<br/><em>${page.emphasis}</em></h1><p class="hero-subtitle">${page.intro}</p><div class="hero-actions"><a class="btn btn-coral" id="heroCreate" href="${cta}">Create free card <span aria-hidden="true">↗</span></a><button class="btn btn-text" id="seeSample">See an example <span aria-hidden="true">→</span></button></div><div class="hero-benefits"><span>✓ Free to create</span><span>✓ No accounts needed</span><span>✓ One shared link</span></div></div>
- <div class="occasion-example" aria-label="Example ${page.occasion.toLowerCase()} card"><p class="preview-label">A LITTLE INSPIRATION</p>${miniature(defaultTemplate(page.occasion),{occasion:page.occasion,className:'live-preview'})}<article class="message-bubble"><span aria-hidden="true">💛</span><p>${page.note}</p><small>An example message from your group</small></article></div></div>
- <div class="steps" id="how"><p class="kicker">ONE CARD, EVERYONE’S WORDS</p><h2>A little effort. <em>A lot of love.</em></h2><div class="steps-grid">${[0,2,4].map((index,i)=>`<article><span class="step-icon icon-${['orange','mint','lavender'][i]}" aria-hidden="true">${['✎','↗','♡'][i]}</span><div class="step-number">0${i+1}</div><h3>${page.steps[index]}</h3><p>${page.steps[index+1]}</p></article>`).join('')}</div></div>
- ${faq(`Your ${page.occasion.toLowerCase()} card questions`, [planQuestion(plans), ...page.faqs, writingQuestions[page.occasion]])}
- <div class="bottom-banner"><div><p class="kicker">BETTER SAID TOGETHER</p><h2>Make their ${page.occasion.toLowerCase()} <em>one to remember.</em></h2></div><a id="bottomCreate" class="btn btn-dark" href="${cta}">Create free card <span aria-hidden="true">↗</span></a></div>
- <aside class="related-occasions"><p class="kicker">MORE MOMENTS TO SHARE</p><nav aria-label="Related occasions">${related.map(([occasion,entry])=>`<a href="/${entry.slug}">${escape(occasion)} cards</a>`).join('')}</nav></aside>
+ <div class="hero-shell"><div class="hero-copy"><p class="eyebrow">${teacher?'FOR PARENTS AND CLASS COORDINATORS':`A GROUPNOTE FOR ${page.occasion.toUpperCase()}`}</p><h1>${page.heading}<br/><em>${page.emphasis}</em></h1><p class="hero-subtitle">${page.intro}</p><div class="hero-actions"><a class="btn btn-coral" id="heroCreate" href="${cta}">Create free card <span aria-hidden="true">↗</span></a><button class="btn btn-text" id="seeSample">${teacher?'See designs':'See an example'} <span aria-hidden="true">→</span></button></div><div class="hero-benefits"><span>✓ Free to create</span><span>✓ No accounts needed</span><span>✓ One shared link</span></div>
+ ${path==='/thank-you-card'?`<p class="example-occasions">Collecting messages from families? Make a <a href="${teacherPath}">teacher thank-you card from the class</a>.</p>`:''}</div>
+ ${teacher?teacherDesigns():`<div class="occasion-example" aria-label="Example ${page.occasion.toLowerCase()} card"><p class="preview-label">A LITTLE INSPIRATION</p>${miniature(defaultTemplate(page.occasion),{occasion:page.occasion,className:'live-preview'})}<article class="message-bubble"><span aria-hidden="true">💛</span><p>${page.note}</p><small>An example message from your group</small></article></div>`}</div>
+ <div class="steps" id="how"><p class="kicker">ONE CARD, EVERYONE’S WORDS</p><h2>${teacher?'How to organise a class thank-you card':'A little effort. <em>A lot of love.</em>'}</h2><div class="steps-grid">${[0,2,4].map((index,i)=>`<article><span class="step-icon icon-${['orange','mint','lavender'][i]}" aria-hidden="true">${['✎','↗','♡'][i]}</span><div class="step-number">0${i+1}</div><h3>${page.steps[index]}</h3><p>${page.steps[index+1]}</p></article>`).join('')}</div></div>
+ ${teacher?teacherMessages():''}
+ ${faq(teacher?'Questions from class organisers':`Your ${page.occasion.toLowerCase()} card questions`, [planQuestion(plans), ...page.faqs, ...(teacher?[]:[writingQuestions[page.occasion]])])}
+ <div class="bottom-banner"><div><p class="kicker">BETTER SAID TOGETHER</p><h2>${teacher?'Ready to invite <em>the class?</em>':`Make their ${page.occasion.toLowerCase()} <em>one to remember.</em>`}</h2></div><a id="bottomCreate" class="btn btn-dark" href="${cta}">Create free card <span aria-hidden="true">↗</span></a></div>
+ ${teacher?'':`<aside class="related-occasions"><p class="kicker">MORE MOMENTS TO SHARE</p><nav aria-label="Related occasions">${related.map(([occasion,entry])=>`<a href="/${entry.slug}">${escape(occasion)} cards</a>`).join('')}</nav></aside>`}
  </section>`;
 }
 
 export async function marketing(request, env) {
  const url=new URL(request.url), path=url.pathname.replace(/\/$/,'')||'/';
- const publicPage=marketingPaths.includes(path) && !['card','key','occasion','checkout'].some(key=>url.searchParams.has(key));
+ const marketingPage=marketingPaths.includes(path) && !['card','key','occasion','checkout'].some(key=>url.searchParams.has(key));
+ const publicPage=marketingPage && (path!==teacherPath || !url.search);
  const site=origin(env.PUBLIC_SITE_ORIGIN || url.origin);
  // Enable only after attaching a future custom domain. Never redirect private links.
- if(publicPage && env.MARKETING_REDIRECT_FROM && url.origin===origin(env.MARKETING_REDIRECT_FROM) && url.origin!==site){
+ if(marketingPage && env.MARKETING_REDIRECT_FROM && url.origin===origin(env.MARKETING_REDIRECT_FROM) && url.origin!==site){
   return Response.redirect(site+url.pathname+url.search,301);
  }
  if(url.pathname==='/sitemap.xml'){
@@ -160,7 +205,7 @@ export async function marketing(request, env) {
  if(plans){
   html=html.replace('</head>',`<meta name="groupnote-card-plans" content="${escape(JSON.stringify(plans))}"/></head>`);
  }
- if(page)html=html.replace(/<!-- home:start -->[\s\S]*?<!-- home:end -->/,landing(page,plans));
+ if(page)html=html.replace(/<!-- home:start -->[\s\S]*?<!-- home:end -->/,()=>landing(path,page,plans));
  else {
   // Reuse the fixed sample, never a stored card or request-supplied content.
   const sample=html.match(/<!-- sample-content:start -->([\s\S]*?)<!-- sample-content:end -->/)?.[1] || '';

@@ -10,6 +10,8 @@ const shell=readFileSync(new URL('../public/index.html',import.meta.url),'utf8')
 const site='https://groupnote.example';
 const env={PUBLIC_SITE_ORIGIN:site, ASSETS:{fetch:async()=>new Response(shell,{headers:{'content-type':'text/html','etag':'old-shell'}})}};
 const send=(path,options={},bindings=env)=>worker.fetch(new Request('https://local.test'+path,options),bindings);
+const teacherPath='/teacher-thank-you-card';
+const publicPaths=['/', ...Object.values(occasions).filter(entry=>entry.slug).map(entry=>'/'+entry.slug), teacherPath];
 
 for(const [occasion,entry] of Object.entries(occasions).filter(([,entry])=>entry.slug)){
  test(`${occasion} landing provides distinct, crawlable HTML, metadata and a creator link without JavaScript`,async()=>{
@@ -44,6 +46,48 @@ for(const [occasion,entry] of Object.entries(occasions).filter(([,entry])=>entry
   assert.equal((await send(path+'/',{method:'HEAD'})).status,200);
  });
 }
+
+test('the teacher landing is a distinct crawlable class guide with original examples and the Thank you creator',async()=>{
+ const response=await send(teacherPath,{headers:{'user-agent':'Googlebot'}});
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('x-robots-tag'),'index, follow');
+ assert.match(response.headers.get('content-type'),/text\/html/);
+ const html=await response.text();
+ const head=html.slice(0,html.indexOf('</head>'));
+ const landing=html.slice(html.indexOf('<section id="homeView"'),html.indexOf('<section id="createView"'));
+ assert.match(head,/<title>Teacher Thank You Card From the Whole Class \| GroupNote<\/title>/);
+ assert.match(head,/<meta name="description" content="Organise an online teacher thank-you card from the class\./);
+ assert.match(head,/<meta name="robots" content="index, follow"/);
+ assert.ok(head.includes(`rel="canonical" href="${site}${teacherPath}"`));
+ assert.ok(head.includes(`property="og:url" content="${site}${teacherPath}"`));
+ assert.equal((landing.match(/<h1>/g)||[]).length,1);
+ assert.match(landing,/<h1>A teacher thank-you card<br\/><em>from the whole class\./);
+ assert.match(landing,/data-occasion="Thank you"/);
+ for(const cta of ['heroCreate','bottomCreate']){
+  assert.match(landing,new RegExp(`<a [^>]*id="${cta}"[^>]* href="/\\?occasion=Thank%20you#create">Create free card`));
+ }
+ assert.equal((html.match(/id="createForm"/g)||[]).length,1);
+ for(const marker of ['theme-thankyou-floral','theme-thankyou-letter','Copy invite link','private organiser link',
+   'From parents','From children','seven blocks','seed-growing project','Pick one moment']){
+  assert.ok(landing.includes(marker), marker);
+ }
+ assert.doesNotMatch(landing,/unlimited|collect money|schedule delivery/i);
+ const headResponse=await send(teacherPath+'/',{method:'HEAD'});
+ assert.equal(headResponse.status,200);
+ assert.equal(headResponse.headers.get('x-robots-tag'),'index, follow');
+ assert.equal(await headResponse.text(),'');
+});
+
+test('the homepage and general thank-you page each link to the teacher guide once in visible content',async()=>{
+ for(const path of ['/','/thank-you-card']){
+  const html=await (await send(path)).text();
+  const landing=html.slice(html.indexOf('<section id="homeView"'),html.indexOf('<section id="createView"'));
+  const links=[...landing.matchAll(/href="\/teacher-thank-you-card">([^<]+)<\/a>/g)];
+  assert.equal(links.length,1, path);
+  assert.match(links[0][1],/teacher/i);
+  assert.doesNotMatch(landing,/seven blocks|seed-growing project/);
+ }
+});
 
 test('homepage links all occasions, and campaign URLs use clean canonical URLs',async()=>{
  const html=await (await send('/?src=uni_email')).text();
@@ -85,8 +129,7 @@ test('all public marketing FAQs use the same enabled offer as the creator',async
  const enabled={...env,PUBLIC_SITE_ORIGIN:'https://local.test',STRIPE_RETURN_ORIGIN:'https://local.test',STRIPE_MODE:'live',
   GROUPNOTE_CARD_LIMITS_ENABLED:'true',GROUPNOTE_PURCHASES_ENABLED:'true',STRIPE_LIVE_ACCOUNT_ID:'acct_fixture',
   STRIPE_PLUS_PRICE_ID:'price_fixture',STRIPE_API_KEY:['rk','live','fixture'].join('_'),STRIPE_WEBHOOK_SECRET:['whsec','fixture'].join('_')};
- const paths=['/',...Object.values(occasions).filter(entry=>entry.slug).map(entry=>`/${entry.slug}`)];
- for(const path of paths){
+ for(const path of publicPaths){
   const html=await (await send(path,{},enabled)).text();
   assert.match(html,/New cards include up to 10 free messages/);
   assert.match(html,/unlock 100 total messages for a one-time payment of A\$6\.99/);
@@ -96,9 +139,11 @@ test('all public marketing FAQs use the same enabled offer as the creator',async
  const custom=await (await send('/christmas-card',{}, {...enabled,GROUPNOTE_FREE_MESSAGE_LIMIT:'17',GROUPNOTE_PLUS_MESSAGE_LIMIT:'42'})).text();
  assert.match(custom,/up to 17 free messages/);
  assert.match(custom,/unlock 42 total messages/);
- const paused=await (await send('/',{}, {...enabled,GROUPNOTE_PURCHASES_ENABLED:'false'})).text();
- assert.match(paused,/up to 10 free messages/);
- assert.doesNotMatch(paused,/one-time payment of A\$6\.99/);
+ for(const path of ['/',teacherPath]){
+  const paused=await (await send(path,{}, {...enabled,GROUPNOTE_PURCHASES_ENABLED:'false'})).text();
+  assert.match(paused,/up to 10 free messages/);
+  assert.doesNotMatch(paused,/one-time payment of A\$6\.99/);
+ }
 });
 
 test('homepage renders six linked design previews in the hero before the how-it-works section',async()=>{
@@ -155,11 +200,25 @@ test('private links, creator queries and API content are noindex, without privat
  assert.match(headers,/\/\*\s+X-Robots-Tag: noindex, nofollow/);
 });
 
+test('teacher query variants and fallback URLs stay noindex and leave the clean page indexable',async()=>{
+ for(const suffix of ['?src=school_email','?analytics=off','?occasion=Thank%20you','?checkout=complete',
+   '?card='+'a'.repeat(24)+'&key=private-test-key','?unrecognised=1','/unlisted','']){
+  const response=await send(teacherPath+suffix);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('x-robots-tag'),suffix?'noindex, nofollow':'index, follow');
+  const html=await response.text();
+  assert.ok(html.includes(`name="robots" content="${suffix?'noindex, nofollow':'index, follow'}"`));
+  assert.equal(html.includes('rel="canonical"'),!suffix);
+  assert.equal(html.includes('application/ld+json'),!suffix);
+  assert.doesNotMatch(html,/private-test-key/);
+ }
+});
+
 test('public structured data is factual, parseable and follows the configured origin on every page',async()=>{
- const paths=['/',...Object.values(occasions).filter(entry=>entry.slug).map(entry=>'/'+entry.slug)];
  for(const publicOrigin of [site,'https://future.example','http://localhost:8787']){
-  for(const path of paths){
-   const html=await (await send(path+'?src=uni_email',{}, {...env,PUBLIC_SITE_ORIGIN:publicOrigin})).text();
+  for(const path of publicPaths){
+   const query=path===teacherPath?'':'?src=uni_email';
+   const html=await (await send(path+query,{}, {...env,PUBLIC_SITE_ORIGIN:publicOrigin})).text();
    const scripts=[...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
    assert.equal(scripts.length,1);
    const data=JSON.parse(scripts[0][1]);
@@ -188,7 +247,7 @@ test('public structured data is factual, parseable and follows the configured or
 
 test('crawler agents see the same public content and wildcard robots permission as people',async()=>{
  const agents=['OAI-SearchBot','ChatGPT-User','Googlebot','bingbot','PerplexityBot','GPTBot'];
- for(const path of ['/', '/birthday-card']){
+ for(const path of ['/', '/birthday-card', teacherPath]){
   const human=await (await send(path)).text();
   for(const agent of agents){
    const response=await send(path,{headers:{'user-agent':agent}});
@@ -227,14 +286,14 @@ test('an unsuccessful shell response is never promoted to an indexable marketing
  }
 });
 
-test('sitemap lists only seven public marketing pages, and robots allows noindex directives to be crawled',async()=>{
+test('sitemap lists each public marketing page once, and robots allows noindex directives to be crawled',async()=>{
  const sitemap=await send('/sitemap.xml');
  assert.equal(sitemap.status,200);
  assert.match(sitemap.headers.get('content-type'),/application\/xml/);
  const xml=await sitemap.text();
- assert.equal((xml.match(/<url>/g)||[]).length,7);
- for(const path of ['/',...Object.values(occasions).filter(entry=>entry.slug).map(entry=>'/'+entry.slug)])assert.ok(xml.includes(`<loc>${site}${path}</loc>`));
- for(const [,location] of xml.matchAll(/<loc>(.*?)<\/loc>/g))assert.ok(!/[?#]|api\/|privacy/.test(location));
+ const locations=[...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map(([,location])=>location);
+ assert.equal((xml.match(/<url>/g)||[]).length,publicPaths.length);
+ assert.deepEqual(locations.sort(),publicPaths.map(path=>site+path).sort());
  const robots=await send('/robots.txt');
  assert.equal(robots.status,200);
  assert.equal(await robots.text(),`User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`);
@@ -254,8 +313,7 @@ test('public origin, optional real verification token and opt-in marketing redir
  const bindings={...env,GOOGLE_SITE_VERIFICATION:'actual-token-"<&',MARKETING_REDIRECT_FROM:'https://old.example'};
  const html=await (await send('/',{},bindings)).text();
  assert.match(html,/name="google-site-verification" content="actual-token-&quot;&lt;&amp;"/);
- const paths = ['/', ...Object.values(occasions).filter(entry => entry.slug).map(entry => '/' + entry.slug)];
- for (const path of paths) {
+ for (const path of publicPaths) {
   const redirect = await worker.fetch(new Request('https://old.example' + path + '?src=uni_email&analytics=off'), bindings);
   assert.equal(redirect.status, 301);
   assert.equal(redirect.headers.get('location'), site + path + '?src=uni_email&analytics=off');

@@ -1,0 +1,41 @@
+# GroupNote SEO experiments
+
+## Class thank-you card for a teacher
+
+**Experiment date** 4 December 2026 (Australia/Sydney).
+
+**Hypothesis** A dedicated page for parents and class coordinators will earn non-branded impressions and clicks for teacher thank-you cards from a class. Practical instructions and examples in the same page will help visitors go from planning to creating a card.
+
+### Precedents
+
+- Thankbox pairs a dedicated teacher landing page with examples, card previews and an immediate creation action. [Teacher thank-you cards](https://www.thankbox.com/cards/thank-you/teacher)
+- Its end-of-term guide addresses the job of coordinating families and gives people ideas for what to write. GroupNote puts the guide and creator entry point on one page. [End-of-term group card guide](https://www.thankbox.com/blog/why-group-cards-are-end-of-school-term-essential)
+- GroupGreeting publishes message-writing guides aimed at specific recipients and occasions. [GroupGreeting blog](https://www.groupgreeting.com/blog/)
+
+These public pages show editorial and product patterns. They provide no verified evidence about rankings, traffic, conversion rates or the performance of those patterns. The GroupNote examples, copy and artwork are its own.
+
+### Baseline and release
+
+The supplied Search Console baseline for 16 November–3 December 2026 is 76 impressions and 5 clicks with five principal pages indexed. The existing `/thank-you-card` had 16 impressions, average position 38.5 and zero clicks. The most recent data is provisional. GA4 is unconnected in OpenSEO, and the 13 November site audit covers the previous `workers.dev` hostname.
+
+| URL | Change |
+| --- | --- |
+| `/teacher-thank-you-card` | Server-rendered landing page with class coordination instructions, example messages, two existing designs and the Thank you creator preset |
+| `/` and `/thank-you-card` | One contextual link to the experiment on each page |
+| `/sitemap.xml` | One additional canonical URL |
+
+**Release status** Pending production deployment. Record the deployed commit and live checks here after publishing.
+
+### Readout
+
+At each checkpoint, inspect the clean teacher URL in Search Console and record its saved indexing status and Google-selected canonical. In Performance, filter to that exact page, exclude queries containing GroupNote and common brand spelling variants, and record available non-branded impressions and clicks. Compare with `/thank-you-card` over the same dates. Low-volume queries can be omitted from query reports, and recent data can be provisional. End-of-term seasonality and the holiday break limit comparisons.
+
+Use `npm run stats` for existing aggregate attributed card creations. A tagged `?src=school_email` link measures that outreach source when it is used. Count it separately only if that label was reserved for the experiment during the measurement window. The existing counters cannot isolate organic card creations from this URL or join Search Console clicks to creations. Record those page-specific creations as unavailable.
+
+| Checkpoint | Date (Sydney) | Review |
+| --- | --- | --- |
+| 7 days | 11 December 2026 | Record discovery and indexing status, initial non-branded impressions and clicks, and available attributed creations. |
+| 14 days | 18 December 2026 | Repeat the metrics. Look at reported queries to see whether they match the class-organiser audience. |
+| 30 days | 3 January 2027 | Compare the four weeks of metrics with the general thank-you page and decide whether further work is warranted. |
+
+Checkpoint dates assume a 4 December release. Shift them if publication moves.

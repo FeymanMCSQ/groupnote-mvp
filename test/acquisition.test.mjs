@@ -114,7 +114,7 @@ test('a stalled acquisition write does not delay card creation or guest contribu
   await Promise.all(tasks);
 });
 
-function browser({query = '', landing = '', hash = '', storage = new Map(), preferences = new Map(), blocked = false, preferencesBlocked = false, fetchImpl, brokenTracker = false, missingCard = false, cardState = {}} = {}) {
+function browser({query = '', landing = '', hash = '', pathname, storage = new Map(), preferences = new Map(), blocked = false, preferencesBlocked = false, fetchImpl, brokenTracker = false, missingCard = false, cardState = {}} = {}) {
   const elements = new Map(), requests = [], eventRequests = [], apiRequests = [], apiBodies = [], messages = [];
   const id = 'a'.repeat(24);
   function element(selector) {
@@ -129,13 +129,13 @@ function browser({query = '', landing = '', hash = '', storage = new Map(), pref
     }
     return elements.get(selector);
   }
-  const location = {search: query, hash, pathname: landing?'/'+designs.occasions[landing].slug:'/', protocol: 'https:', origin: 'https://groupnote.test'};
+  const location = {search: query, hash, pathname: pathname ?? (landing?'/'+designs.occasions[landing].slug:'/'), protocol: 'https:', origin: 'https://groupnote.test'};
   const context = vm.createContext({
     ...designs,
     acquisitionSource,
     URLSearchParams, URL, Date, Promise, crypto, Uint8Array,
     Intl: brokenTracker ? {DateTimeFormat: function() { throw new Error('Analytics initialization failed'); }} : Intl,
-    location, history: {pushState(state, unused, target) { const url = new URL(target, location.origin); Object.assign(location, {search: url.search, hash: url.hash}); }},
+    location, history: {pushState(state, unused, target) { const url = new URL(target, location.origin); Object.assign(location, {pathname: url.pathname, search: url.search, hash: url.hash}); }},
     window: {scrollTo() {}, addEventListener() {}, prompt() {}, confirm:()=>true},
     document: {querySelector: element, querySelectorAll: () => [], createElement: () => ({append() {}})},
     localStorage: {
@@ -323,6 +323,24 @@ test('source migration preserves existing counters, lifecycle history and alias 
   assert.equal(snapshot()[0].length, 0);
   assert.equal(snapshot()[1].length, 3);
   db.close();
+});
+
+test('the teacher CTA opens the Thank you preset and retains school email attribution through creation',async()=>{
+  const client=browser({pathname:'/teacher-thank-you-card',landing:'Thank you',query:'?src=school_email'});
+  client.element('#heroCreate').onclick({preventDefault(){}});
+  assert.equal(client.location.pathname,'/teacher-thank-you-card');
+  assert.equal(client.location.hash,'#create');
+  assert.equal(client.element('#occasion').value,'Thank you');
+  const form=client.element('#createForm');
+  assert.equal(form.elements.theme.value,'thankyou-floral');
+  assert.deepEqual(client.requests.map(request=>JSON.parse(request.body)),[
+    {event:'landing',source:'school_email'}, {event:'create_open',source:'school_email'}
+  ]);
+  form.fields=[['title','Thanks from our class'],['recipient','Teacher'],['creator','Parent'],['occasion',client.element('#occasion').value]];
+  await form.handlers.submit({preventDefault(){}});
+  const saved=client.apiBodies.find(request=>request.url==='/api/cards').body;
+  assert.equal(saved.occasion,'Thank you');
+  assert.equal(saved.acquisitionSource,'school_email');
 });
 
 test('school and Google Ads campaign labels survive the tab and are reported after card creation', async () => {
